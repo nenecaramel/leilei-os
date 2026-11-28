@@ -53,8 +53,11 @@ stale answer; there is no timer, polling or startup download of the library.
 The connection is the only thing kept warm. Node's fetch closes an idle connection
 after 4 s and Railway keeps one about 15-40 s, so a recall after a pause paid a new
 TLS handshake (about 0.7-1 s from this Mac, against about 0.2 s reused; measured
-2026-11-28). After each local recall the daemon sends an unauthenticated
-`GET /health` every 12 s, and stops once 10 minutes pass without a recall.
+2026-11-28). The daemon opens it at once when a recall arrives before the library
+is loaded (the handshake overlaps the download) and when it takes an iPhone message
+(it overlaps Claude Code starting). Then it sends an unauthenticated `GET /health`
+every 12 s, and stops once 30 minutes pass with neither. A Desktop prompt after a
+longer pause still pays one handshake and may take the old path.
 
 ```sh
 node ~/.claude/leileios-mind/toggle.mjs status

@@ -55,8 +55,9 @@ export class NativeLiveMacMindLocalRecall {
     // One budget from the moment the Hook asked: scoring counts against it too.
     const signal = AbortSignal.any([this.options.library.signal, AbortSignal.timeout(timeoutMs)]);
     const library = this.options.library.current();
+    // Warm first, so the handshake overlaps the library download.
+    this.warm();
     if (!library) { this.options.library.refresh(); return null; }
-    this.keepWarm();
     try {
       const excluded = new Set(input.exclude_ids);
       const eligible = library.memories.filter(memory => !excluded.has(memory.stateId));
@@ -92,22 +93,44 @@ export class NativeLiveMacMindLocalRecall {
     }
   }
 
-  private keepWarm(): void {
+  /**
+   * Opens the server connection now if it is not already warm, then keeps it open
+   * until `idleMs` pass with no recall or incoming message. Cheap to call often.
+   */
+  warm(): void {
     const warm = this.options.warm;
     this.lastRecallAt = Date.now();
     if (!warm || warm.idleMs <= 0 || this.warmTimer || this.options.library.signal.aborted) return;
-    this.warmTimer = setInterval(() => {
-      if (Date.now() - this.lastRecallAt >= warm.idleMs) { this.stopWarm(); return; }
+    const ping = () => {
       // Unauthenticated and database-free; only the open connection matters.
       const signal = AbortSignal.any([this.options.library.signal, AbortSignal.timeout(5000)]);
       (this.options.fetch ?? fetch)(`${this.options.baseUrl}/health`, {redirect: "error", signal})
         .then(response => response.body?.cancel(), () => undefined);
+    };
+    this.warmTimer = setInterval(() => {
+      if (Date.now() - this.lastRecallAt >= warm.idleMs) { this.stopWarm(); return; }
+      ping();
     }, warm.intervalMs);
     this.warmTimer.unref();
+    ping();
   }
 
   private stopWarm(): void {
     clearInterval(this.warmTimer);
     this.warmTimer = undefined;
   }
+}
+
+/**
+ * Warms the recall connection when the daemon takes a message (an iPhone turn), so
+ * the handshake runs while Claude Code starts and the Hook finds it open. An empty
+ * poll does nothing. Wraps the relay object's own method in place.
+ */
+export function warmOnReservation<I, R>(relay: {reserveNext(input: I): Promise<R | null>}, warm: () => void): void {
+  const reserveNext = relay.reserveNext.bind(relay);
+  relay.reserveNext = async (input: I) => {
+    const reservation = await reserveNext(input);
+    if (reservation) warm();
+    return reservation;
+  };
 }

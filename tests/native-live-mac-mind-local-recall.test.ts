@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { NativeLiveMacMindLibrary } from "../src/domains/bridge/mac/native-live-mac-mind-library.js";
-import { NativeLiveMacMindLocalRecall, type MindLocalRecallInput } from "../src/domains/bridge/mac/native-live-mac-mind-local-recall.js";
+import { NativeLiveMacMindLocalRecall, warmOnReservation, type MindLocalRecallInput } from "../src/domains/bridge/mac/native-live-mac-mind-local-recall.js";
 import { startMindRecallSemanticServer } from "../src/domains/bridge/mac/native-live-mac-mind-recall-server.js";
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -221,4 +221,33 @@ test("/recall passes the Hook's remaining budget to the local recall", async t =
   });
   await post("1000"); await post(); await post("nonsense"); await post("999999"); await post("10");
   assert.deepEqual(limits, [950, 1500, 1500, 1500, 0]);
+});
+
+test("a recall before the library exists warms the connection at once", async t => {
+  const f = fixture(t, {warm: {intervalMs: 60_000, idleMs: 60_000}});
+  assert.equal(await f.local.recall(input()), null);
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(f.pings.length, 1, "the handshake happens while the library loads, not on the next prompt");
+});
+
+test("warm() opens the connection at once and only once while it stays warm", async t => {
+  const f = fixture(t, {warm: {intervalMs: 60_000, idleMs: 60_000}});
+  f.local.warm();
+  f.local.warm();
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(f.pings.length, 1);
+});
+
+test("an incoming message warms the recall connection; an empty poll does not", async () => {
+  const warmed: string[] = [];
+  const reservation = {reservationId: "r1"};
+  let next: typeof reservation | null = null;
+  const relay = {calls: 0, async reserveNext(_input: {listenerInstanceId: string}) { this.calls += 1; return next; }};
+  warmOnReservation(relay, () => warmed.push("warm"));
+  assert.equal(await relay.reserveNext({listenerInstanceId: "a"}), null);
+  assert.deepEqual(warmed, []);
+  next = reservation;
+  assert.equal(await relay.reserveNext({listenerInstanceId: "a"}), reservation);
+  assert.deepEqual(warmed, ["warm"]);
+  assert.equal(relay.calls, 2);
 });
