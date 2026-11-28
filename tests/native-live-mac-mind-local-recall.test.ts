@@ -27,11 +27,15 @@ function fixture(t: TestContext, options: {
   scores?: Record<string, number>;
   recall?: (body: Record<string, unknown>) => Response | Promise<Response>;
   version?: () => string;
+  scoreDelayMs?: number;
+  warm?: {intervalMs: number; idleMs: number};
 } = {}) {
+  const pings: number[] = [];
   const recalls: Record<string, unknown>[] = [];
   const snapshots: string[] = [];
   const fetchImpl: typeof fetch = async (url, init) => {
     const target = new URL(String(url));
+    if (target.pathname === "/health") { assert.equal(new Headers(init?.headers).get("authorization"), null, "no token on the warm ping"); pings.push(Date.now()); return Response.json({success: true}); }
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer relay-token");
     if (target.pathname === "/internal/mind/snapshot") {
       snapshots.push(target.search);
@@ -47,12 +51,15 @@ function fixture(t: TestContext, options: {
     }});
   };
   const scores = options.scores ?? {[A]: 0.9, [B]: 0.6, [C]: 0.6, [D]: 0.6};
-  const scorer = {score: async (request: {candidates: Array<{stateId: string}>}) =>
-    new Map(request.candidates.map(c => [c.stateId, scores[c.stateId] ?? 0]))};
+  const scorer = {score: async (request: {candidates: Array<{stateId: string}>}) => {
+    if (options.scoreDelayMs) await new Promise(r => setTimeout(r, options.scoreDelayMs));
+    return new Map(request.candidates.map(c => [c.stateId, scores[c.stateId] ?? 0]));
+  }};
   const library = new NativeLiveMacMindLibrary({baseUrl: "http://relay.invalid", token: "relay-token", scorer, fetch: fetchImpl});
-  const local = new NativeLiveMacMindLocalRecall({library, scorer, baseUrl: "http://relay.invalid", token: "relay-token", fetch: fetchImpl});
+  const local = new NativeLiveMacMindLocalRecall({library, scorer, baseUrl: "http://relay.invalid", token: "relay-token", fetch: fetchImpl,
+    warm: options.warm ?? {intervalMs: 60_000, idleMs: 0}});
   t.after(() => library.close());
-  return {library, local, recalls, snapshots};
+  return {library, local, recalls, snapshots, pings};
 }
 
 test("before the library is loaded the local recall declines at once and starts loading", async t => {
@@ -161,4 +168,57 @@ test("without a local recall /recall does not exist", async t => {
     request.on("error", reject); request.end(JSON.stringify(input()));
   });
   assert.equal(status, 404);
+});
+
+test("the time limit covers local scoring too, not only the server request", async t => {
+  const f = fixture(t, {scoreDelayMs: 400});
+  await f.library.load();
+  const started = Date.now();
+  assert.equal(await f.local.recall(input(), {timeoutMs: 150}), null);
+  assert.ok(Date.now() - started < 300, "declines when the budget ends, even mid-scoring");
+  assert.equal(f.recalls.length, 0, "a late choice is never sent");
+});
+
+test("after a recall the connection is kept warm, then left alone once idle", async t => {
+  const f = fixture(t, {warm: {intervalMs: 30, idleMs: 140}});
+  await f.library.load();
+  assert.equal(f.pings.length, 0, "no traffic before anyone recalls");
+  await f.local.recall(input());
+  await new Promise(r => setTimeout(r, 100));
+  const during = f.pings.length;
+  assert.ok(during >= 2, `pings while active: ${during}`);
+  await new Promise(r => setTimeout(r, 250));
+  const after = f.pings.length;
+  await new Promise(r => setTimeout(r, 150));
+  assert.equal(f.pings.length, after, "pings stop once idle");
+  assert.ok(after <= 7, `bounded: ${after}`);
+});
+
+test("closing the library stops keeping the connection warm", async t => {
+  const f = fixture(t, {warm: {intervalMs: 30, idleMs: 10_000}});
+  await f.library.load();
+  await f.local.recall(input());
+  await f.library.close();
+  const count = f.pings.length;
+  await new Promise(r => setTimeout(r, 120));
+  assert.equal(f.pings.length, count);
+});
+
+test("/recall passes the Hook's remaining budget to the local recall", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "mind-local-"));
+  t.after(() => rm(directory, {recursive: true, force: true}));
+  const socketPath = join(directory, "semantic.sock");
+  const limits: Array<number | undefined> = [];
+  const close = await startMindRecallSemanticServer({score: async () => new Map()}, socketPath, undefined, {
+    recall: async (_body: MindLocalRecallInput, limit?: {timeoutMs?: number}) => { limits.push(limit?.timeoutMs); return null; },
+  });
+  t.after(close);
+  const post = (budget?: string) => new Promise<number | undefined>((resolve, reject) => {
+    const headers: Record<string, string> = {"content-type": "application/json"};
+    if (budget !== undefined) headers["x-leilei-budget-ms"] = budget;
+    const request = httpRequest({socketPath, path: "/recall", method: "POST", headers}, response => { response.resume(); resolve(response.statusCode); });
+    request.on("error", reject); request.end(JSON.stringify(input()));
+  });
+  await post("1000"); await post(); await post("nonsense"); await post("999999"); await post("10");
+  assert.deepEqual(limits, [950, 1500, 1500, 1500, 0]);
 });

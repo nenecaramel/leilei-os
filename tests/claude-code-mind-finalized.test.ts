@@ -40,7 +40,7 @@ async function fixture(t, diagnostics = false) {
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const a = server.address(); assert.ok(a && typeof a !== "string");
-  await writeFile(join(home, "mind.env"), `LEILEI_MIND_RECALL_URL=http://127.0.0.1:${a.port}\nLEILEI_MIND_RECALL_TOKEN=test-secret\n${diagnostics ? "LEILEI_MIND_DIAGNOSTICS=1" : ""}`, {mode: 0o600});
+  await writeFile(join(home, "mind.env"), `LEILEI_MIND_RECALL_URL=http://127.0.0.1:${a.port}\nLEILEI_MIND_RECALL_TOKEN=test-secret\nLEILEI_MIND_SEMANTIC_SOCKET=${JSON.stringify(join(home, "missing.sock"))}\n${diagnostics ? "LEILEI_MIND_DIAGNOSTICS=1" : ""}`, {mode: 0o600});
   const old = process.env.LEILEI_MIND_HOME; process.env.LEILEI_MIND_HOME = home;
   t.after(async () => {releaseConfirm?.(); if (old === undefined) delete process.env.LEILEI_MIND_HOME; else process.env.LEILEI_MIND_HOME = old;
     server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); await rm(home, {recursive: true, force: true});});
@@ -208,4 +208,16 @@ test("Stop diagnostics contain fixed codes only and retain private permissions",
 test("unsafe diagnostic FIFO cannot block Stop or produce extra context",async t=>{
   const f=await fixture(t,true);execFileSync("mkfifo",[join(f.home,"finalization-reasons.jsonl")]);
   await f.submit();f.failConfirm();const start=Date.now();await f.stop();assert.ok(Date.now()-start<1000);
+});
+
+test("a full diagnostics file rotates once instead of silently stopping",async t=>{
+  const f=await fixture(t,true);const path=join(f.home,"finalization-reasons.jsonl"),old=join(f.home,"finalization-reasons.1.jsonl");
+  const filler=JSON.stringify({ts:new Date(0).toISOString(),event:"Stop",reason:"no_pending"})+"\n";
+  await writeFile(path,filler.repeat(Math.ceil(64*1024/filler.length)),{mode:0o600});
+  const full=await readFile(path,"utf8");
+  await f.stop();
+  assert.equal(await readFile(old,"utf8"),full,"the previous file is kept whole");
+  const fresh=(await readFile(path,"utf8")).trim().split("\n");
+  assert.equal(fresh.length,1);assert.equal(JSON.parse(fresh[0]).reason,"no_pending");
+  assert.equal((await stat(path)).mode&0o077,0);assert.equal((await stat(old)).mode&0o077,0);
 });

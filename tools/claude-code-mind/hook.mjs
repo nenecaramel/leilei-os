@@ -43,6 +43,7 @@ const DIAGNOSTIC_REASONS = new Set(["no_pending", "turn_mismatch", "receipt_expi
   "chain_read_rejected", "chain_timeout", "chain_anchor_verified", "chain_anchor_diverged",
   "semantic_no_candidates", "semantic_skipped_budget", "semantic_scored", "semantic_rerank_failed",
   "local_recall", "local_unavailable"]);
+const DIAGNOSTIC_MAX_BYTES = 64 * 1024;
 const DIAGNOSTIC_EVENTS = new Set(["Stop", "UserPromptSubmit"]);
 
 // Opt-in only: emit bounded reason codes, never prompt, tokens, IDs, hashes,
@@ -55,11 +56,17 @@ async function recordDiagnostic(config, event, reason) {
   try {
     // Best effort: never wait for another writer (or a crashed writer's lock).
     await fs.mkdir(lock, {mode: 0o700}); locked = true;
+    const line = JSON.stringify({ts: new Date().toISOString(), event, reason}) + "\n";
+    // Keep one previous file instead of going silent when full (rename never follows a link).
+    const current = await fs.lstat(filePath).catch(() => null);
+    if (current?.isFile() && current.nlink === 1 && current.uid === process.getuid?.() &&
+        current.size + Buffer.byteLength(line) > DIAGNOSTIC_MAX_BYTES) {
+      await fs.rename(filePath, join(root(), "finalization-reasons.1.jsonl"));
+    }
     file = await fs.open(filePath,
       constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
     const stat = await file.stat();
-    const line = JSON.stringify({ts: new Date().toISOString(), event, reason}) + "\n";
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size + Buffer.byteLength(line) > 64 * 1024 ||
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size + Buffer.byteLength(line) > DIAGNOSTIC_MAX_BYTES ||
         (stat.mode & 0o077) !== 0 || stat.uid !== process.getuid?.()) return;
     await file.writeFile(line);
   } catch { /* Diagnostics never affect hook delivery. */ }
@@ -549,7 +556,9 @@ async function localRecall(config, body, timeoutMs) {
   try {
     const data = await new Promise((resolve, reject) => {
       const request = httpRequest({socketPath: localSocket(config), path: "/recall", method: "POST",
-        signal: AbortSignal.timeout(timeoutMs), headers: {"content-type": "application/json"}}, response => {
+        signal: AbortSignal.timeout(timeoutMs),
+        // The daemon gives up a little earlier, so a late answer is never wasted work.
+        headers: {"content-type": "application/json", "x-leilei-budget-ms": String(Math.floor(timeoutMs))}}, response => {
         const chunks = []; let size = 0;
         response.on("data", chunk => { size += chunk.length; if (size > 4 * 1024 * 1024) request.destroy(new Error("Oversized local response.")); else chunks.push(chunk); });
         response.on("end", () => {

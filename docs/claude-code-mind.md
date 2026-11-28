@@ -34,9 +34,10 @@ the second only within 0.02 of the first) gave 27 useful / 14 irrelevant picks
 against the server's 30 / 63, in about 16 ms instead of about 1.6 s.
 
 For each prompt the Hook first asks the Mac daemon over the private socket
-(`POST /recall`, at most 1.2 s). The daemon scores its copy of the library, picks
-with that rule and forwards the Hook's own request to `/internal/mind/recall` over
-its already-open connection, adding `semantic_snapshot_version` and the chosen
+(`POST /recall`, at most 1.2 s; the Hook sends its wait as `x-leilei-budget-ms`
+and the daemon gives up 50 ms earlier, scoring included). The daemon scores its copy
+of the library, picks with that rule and forwards the Hook's own request to
+`/internal/mind/recall` over its own keep-alive connection, adding `semantic_snapshot_version` and the chosen
 `snapshot_scores`. The server checks that version against its current records,
 renders the context and signs the receipt exactly as before. A deleted, edited or
 hidden memory changes the version, so a stale copy is refused (the server answers
@@ -47,7 +48,13 @@ relayed answer.
 Whenever the daemon is not running, has no library yet, is stale, slow or fails,
 the Hook takes the path below unchanged. The library is downloaded on the first
 request after the daemon starts (that request uses the old path) and again after a
-stale answer; there is no timer, polling or startup download.
+stale answer; there is no timer, polling or startup download of the library.
+
+The connection is the only thing kept warm. Node's fetch closes an idle connection
+after 4 s and Railway keeps one about 15-40 s, so a recall after a pause paid a new
+TLS handshake (about 0.7-1 s from this Mac, against about 0.2 s reused; measured
+2026-11-28). After each local recall the daemon sends an unauthenticated
+`GET /health` every 12 s, and stops once 10 minutes pass without a recall.
 
 ```sh
 node ~/.claude/leileios-mind/toggle.mjs status
@@ -135,7 +142,7 @@ This switch only pauses the **installed automatic Mind Hook**. LeileiOS MCP tool
 1. Check `toggle.mjs status` **and** the `LEILEI_MIND_HOOK_DISABLED` environment override before diagnosing missing recall.
 2. Verify the installed files, private env permissions, authorized Railway readiness, and actual Mac runtime. Cold or sleeping services can make a bounded Hook time out even when configuration is correct.
 3. Check lexical recall without the semantic socket before troubleshooting ranking. Do not retry by writing Memory or disable verification barriers.
-4. If needed, set `LEILEI_MIND_DIAGNOSTICS=1` in the private env; the bounded local `finalization-reasons.jsonl` logs fixed reason codes, not memory text or tokens.
+4. If needed, set `LEILEI_MIND_DIAGNOSTICS=1` in the private env; the bounded local `finalization-reasons.jsonl` logs fixed reason codes, not memory text or tokens. At 64 KB it is renamed to `finalization-reasons.1.jsonl` (replacing the previous one) and a new file starts.
 5. For live acceptance, verify one relevant memory injection, branch rewind/compact behavior, a normal Stop confirmation and a deliberate MCP `write_memory` readback. Only write a memory the owner explicitly wants stored. A local test or merged SHA alone is insufficient.
 
 Focused tests: `tests/claude-code-mind-hooks.test.ts`, `tests/claude-code-mind-dedupe.test.ts`, `tests/claude-code-mind-finalized.test.ts`, and `tests/claude-code-mind.test.ts`. Database integration tests require an **isolated** PostgreSQL instance; no production migration or write is part of this guide.
