@@ -35,7 +35,7 @@ export class NativeLiveMacPersistentRuntime {
     onSessionClose?: ConstructorParameters<typeof NativeLiveMacPersistentTurnRouter>[0]["onSessionClose"];
     onRuntimeFailure?: ConstructorParameters<typeof NativeLiveMacPersistentExecutor>[0]["onRuntimeFailure"];
   }) {
-    this.registry = new NativeLiveMacSessionRegistry(input.environment, input.defaultWorkingDirectory, input.createTransport, () => null, input.mcpServerConfig ?? null);
+    this.registry = new NativeLiveMacSessionRegistry(input.environment, input.defaultWorkingDirectory, input.createTransport, input.mcpServerConfig ?? null);
     const outbox = new NativeLiveMacBackgroundResultOutbox(input.outboxDirectory);
     // Fence every conversation with unacknowledged producer output before
     // accepting a single fresh native send, including crashed or quarantined

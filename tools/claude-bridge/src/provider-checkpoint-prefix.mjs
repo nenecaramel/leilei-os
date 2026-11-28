@@ -92,30 +92,3 @@ export function durableCheckpointPrefix(entries, checkpointId) {
   // deliberately session-scoped, not tied to a discarded message branch.
   return { prefix: projected, ancestry };
 }
-
-export function checkpointForkSessionStore(store, sessionId, checkpointId, validatePrefix = false) {
-  if (!store || !sessionId || !checkpointId) return store;
-  // The CLI applies the latest compact boundary before resolving resumeSessionAt.
-  // Materialize only the canonical fork source prefix so a later compact cannot
-  // hide a historical checkpoint that still exists in the raw transcript.
-  // This is a query-local read view: durable entries and mirror writes stay intact.
-  return new Proxy(store, {
-    get(target, property) {
-      if (property === "load") return async (key) => {
-        const entries = await target.load(key);
-        if (key.sessionId !== sessionId || key.subpath) return entries;
-        if (validatePrefix) return durableCheckpointPrefix(entries, checkpointId).prefix;
-        const index = Array.isArray(entries)
-          ? entries.findLastIndex(entry => !entry.isSidechain && entry.uuid === checkpointId)
-          : -1;
-        if (index < 0) throw runtimeError("Claude historical provider checkpoint is not present in the transcript.", {
-          runtimeCode: "NO_PROVIDER_SESSION", parentSessionId: sessionId,
-        });
-        return entries.slice(0, index + 1);
-      };
-      const value = Reflect.get(target, property, target);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
-}
-

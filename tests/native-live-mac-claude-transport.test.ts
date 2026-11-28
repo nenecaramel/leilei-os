@@ -88,7 +88,6 @@ test("Mac daemon transport carries MCP config outside the Claude environment", a
       LEILEI_NATIVE_LIVE_RELAY_TOKEN: "must-not-reach-bash",
     },
     workingDirectory,
-    null,
     {
       type: "http",
       url: "https://leilei-os.example/internal/native-live-mcp",

@@ -117,7 +117,6 @@ const workingDirectoryRuntimePool =
     process.env,
     defaultWorkingDirectory,
     undefined,
-    () => null,
     {
       type: "http",
       url: relayBaseUrl + "/internal/native-live-mcp",

@@ -83,8 +83,8 @@ test("local SDK checkpoint and terminal outbox survive daemon restart after a lo
       },
     }),
   });
-  const pool = new NativeLiveMacWorkingDirectoryRuntimePool({}, directory, async (_environment, _cwd, sessionStore) => {
-    assert.equal(sessionStore, null, "actual runtime pool selects local SDK storage by default");
+  const pool = new NativeLiveMacWorkingDirectoryRuntimePool({}, directory, async (_environment, _cwd, mcpServerConfig) => {
+    assert.equal(mcpServerConfig, null);
     return { kind: "agent_sdk", runtime: transport };
   });
   const makeOutbox = () => new NativeLiveMacResultOutbox(join(directory, "result-outbox"));

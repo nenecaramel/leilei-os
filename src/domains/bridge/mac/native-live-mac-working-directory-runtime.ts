@@ -26,7 +26,6 @@ export class NativeLiveMacWorkingDirectoryRuntimePool implements NativeLiveWorki
     private readonly environment: NodeJS.ProcessEnv,
     private readonly defaultWorkingDirectory: string,
     private readonly createTransport = createNativeLiveMacClaudeTransport,
-    private readonly createSessionStore: () => unknown = () => null,
     private readonly mcpServerConfig: NativeLiveMacMcpServerConfig | null = null,
   ) {}
 
@@ -35,7 +34,7 @@ export class NativeLiveMacWorkingDirectoryRuntimePool implements NativeLiveWorki
     const workingDirectory = await resolveNativeLiveMacWorkingDirectory(candidate);
     let pending = this.pending.get(workingDirectory);
     if (!pending) {
-      pending = this.createTransport(this.environment, workingDirectory, this.createSessionStore(), this.mcpServerConfig).then(({ runtime }) => { this.resolved.add(runtime); return runtime; });
+      pending = this.createTransport(this.environment, workingDirectory, this.mcpServerConfig).then(({ runtime }) => { this.resolved.add(runtime); return runtime; });
       this.pending.set(workingDirectory, pending);
       // A failed initialization is not a permanently cached runtime.
       void pending.catch(() => { if (this.pending.get(workingDirectory) === pending) this.pending.delete(workingDirectory); });

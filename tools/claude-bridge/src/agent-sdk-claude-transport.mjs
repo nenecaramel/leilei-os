@@ -1,7 +1,7 @@
 import { SDK_DISALLOWED_TOOLS } from "./agent-sdk-disallowed-tools.mjs";
 import { openAgentSdkPersistentSession } from "./agent-sdk-persistent-session.mjs";
 import { executeAgentSdkTurn } from "./agent-sdk-foreground-execution.mjs";
-import { durableCheckpointPrefix, checkpointForkSessionStore } from "./provider-checkpoint-prefix.mjs";
+import { durableCheckpointPrefix } from "./provider-checkpoint-prefix.mjs";
 import { EventEmitter } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -62,6 +62,8 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
     cwd = process.cwd(),
   } = {}) {
     super();
+    // The optional remote SessionStore was never configured in production and is gone.
+    if (sessionStore !== null) throw new Error("SessionStore is no longer supported; the local SDK transcript is the only source.");
     if (environment.ANTHROPIC_API_KEY) {
       throw new Error(
         "ANTHROPIC_API_KEY must be unset; native live uses Claude subscription auth.",
@@ -87,7 +89,6 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
     this.loadSessionMessages = loadSessionMessages;
     this.importSessionToStoreImpl = importSessionToStoreImpl;
     this.loadImportSessionToStore = loadImportSessionToStore;
-    this.sessionStore = sessionStore;
     this.toolPermissionPolicy = normalizeAgentSdkToolPermissionPolicy(toolPermissionPolicy);
     this.mcpServerConfig =
       normalizeLeileiosMcpServerConfig(mcpServerConfig);
@@ -128,7 +129,6 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
       || !["human", "task-notification"].includes(restore.source)) throw new Error("Native restore requires exact session/checkpoint/input identity and source.");
     const timeoutMs = restore.timeoutMs ?? 8_000;
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120_000) throw new Error("Native restore startup timeout is invalid.");
-    if (this.sessionStore) throw new Error("Persistent native restore requires the original local transcript without a materializing session store.");
     return this.#openPersistentSession(options, { ...restore, timeoutMs });
   }
 
@@ -212,7 +212,6 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
       validateLocalRewindTail: (...args) => this.#validateLocalRewindTail(...args),
       completePortability: (...args) => this.#completePortability(...args),
       completedCheckpoint: (...args) => this.#completedCheckpoint(...args),
-      validateRecoveredCheckpoint: (...args) => this.#validateRecoveredCheckpoint(...args),
     }, prompt, options);
   }
 
@@ -392,9 +391,6 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
     try {
       await deleteSessionImpl(id, {
         dir: this.cwd,
-        ...(this.sessionStore
-          ? { sessionStore: this.sessionStore }
-          : {}),
       });
       this.localCheckpointAncestry.delete(id);
     } catch (cause) {
@@ -419,11 +415,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
       size+=Buffer.byteLength(JSON.stringify(batch));
       if(size>bounds.maxBytes||batch.length>bounds.maxEntries)throw new Error("Native recovery snapshot exceeds its bound.");
     };
-    if (this.sessionStore && typeof this.sessionStore.load === "function") {
-      const entries = await this.sessionStore.load({ projectKey: this.cwd, sessionId });
-      if (Array.isArray(entries) && entries.length) { check(entries); return entries; }
-      return [];
-    } else if (!required) return [];
+    if (!required) return [];
     const entries = [];
     const importer = this.importSessionToStoreImpl ?? await this.loadImportSessionToStore();
     try { await importer(sessionId, {
@@ -532,8 +524,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
   ) {
     const id = nonblankString(sessionId);
     if (
-      !this.sessionStore
-      && this.localCheckpointAncestry
+      this.localCheckpointAncestry
         .get(id)
         ?.has(checkpointId)
     ) {
@@ -548,7 +539,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
       await this.#checkpointEntries(sessionId, true);
     const verified =
       durableCheckpointPrefix(allEntries, checkpointId);
-    if (!this.sessionStore && id) {
+    if (id) {
       this.localCheckpointAncestry.set(
         id,
         verified.ancestry,
@@ -584,7 +575,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
         },
       );
     }
-    if (!this.sessionStore && id) {
+    if (id) {
       try {
         const verified =
           durableCheckpointPrefix(allEntries, id);
@@ -598,15 +589,6 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
       }
     }
     return id;
-  }
-
-  async #validateRecoveredCheckpoint(sessionId, checkpointId, parentCheckpointId, portability) {
-    if (!portability.checkpointRecovered) return;
-    const entries = await this.#checkpointEntries(sessionId, true);
-    const { ancestry } = durableCheckpointPrefix(entries, checkpointId);
-    if (!ancestry.has(parentCheckpointId) || portability.recoveryCheckpointIds.has(checkpointId)) {
-      throw runtimeError("Claude recovery has no newly mirrored canonical checkpoint continuation.", { runtimeCode: "NO_PROVIDER_SESSION" });
-    }
   }
 
   async #requireSession(sessionId, checkpointId = null) {
@@ -632,22 +614,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
       );
     }
 
-    const localAvailable =
-      Array.isArray(messages) && messages.length > 0;
-    const status = await this.#readPortabilityStatus(id);
-
-    if (localAvailable) {
-      return {
-        localAvailable: true,
-        status,
-      };
-    }
-
-    if (
-      (status !== "complete" && !(status === "incomplete" && checkpointId))
-      || !this.sessionStore
-      || typeof this.sessionStore.load !== "function"
-    ) {
+    if (!Array.isArray(messages) || messages.length === 0) {
       throw runtimeError(
         "Claude Agent SDK parent session has no complete durable transcript.",
         {
@@ -656,287 +623,31 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
         },
       );
     }
+    return { localAvailable: true, status: null };
+  }
 
-    let remote;
-    try {
-      remote = await this.sessionStore.load({
-        projectKey: this.cwd,
-        sessionId: id,
-      });
-    } catch (cause) {
-      throw runtimeError(
-        `Failed to inspect durable Claude Agent SDK parent session: ${cause instanceof Error ? cause.message : String(cause)}`,
-        { runtimeCode: "RUNTIME_UNAVAILABLE", cause },
-      );
-    }
-    if (!Array.isArray(remote) || remote.length === 0) {
-      throw runtimeError(
-        "Claude Agent SDK parent session has no complete durable transcript.",
-        {
-          runtimeCode: "NO_PROVIDER_SESSION",
-          parentSessionId: id,
-        },
-      );
-    }
-
+  // Without a durable store a parent is never "portable": these are the values the
+  // store-less path always produced, kept byte for byte for the observability field.
+  async #prepareSessionForTurn(sessionId) {
+    await this.#requireSession(nonblankString(sessionId));
     return {
-      localAvailable: false,
-      status,
-      ...(status === "incomplete" && checkpointId ? {
-        checkpointRecovered: Boolean(durableCheckpointPrefix(remote, checkpointId)),
-        recoveryCheckpointIds: new Set(this.#chainEntries(remote).map(entry => entry.uuid)),
-      } : {}),
+      canComplete: false,
+      parentLocalAvailable: true,
+      parentStatusBefore: null,
+      backfillStatus: "unavailable",
+      backfillFailureReason: "Durable SessionStore backfill helpers are unavailable.",
+      checkpointRecovered: false,
+      recoveryCheckpointIds: undefined,
     };
   }
 
-  async #prepareSessionForTurn(sessionId, mode, checkpointId = null, recoverIncomplete = true, allowBackfill = true) {
-    const id = nonblankString(sessionId);
-    const exactCheckpoint = checkpointId !== null;
-    const preflight = await this.#requireSession(id, recoverIncomplete ? checkpointId : null);
-    if (!allowBackfill && (!preflight.localAvailable || preflight.status !== "complete")) {
-      throw runtimeError("Original native source and complete durable baseline are required.", { runtimeCode: "NO_PROVIDER_SESSION" });
-    }
-    let status = preflight.status;
-    let backfillStatus = "not_needed";
-    let backfillFailureReason = null;
-
-    if (
-      allowBackfill && preflight.localAvailable
-      && (status === null || (status === "incomplete" && exactCheckpoint))
-    ) {
-      const backfill = await this.#tryBackfillLocalSession(id);
-      status = backfill.status;
-      backfillStatus = backfill.backfillStatus;
-      backfillFailureReason = backfill.failureReason;
-    }
-
-    if (exactCheckpoint && this.sessionStore && status !== "complete" && !preflight.checkpointRecovered) {
-      throw runtimeError("Exact Claude checkpoint parent could not be made durable and complete.", {
-        runtimeCode: "RUNTIME_UNAVAILABLE", parentSessionId: id,
-      });
-    }
-    // A recovered same-session tail stays globally incomplete. A fork creates
-    // a new session from a proven prefix and can complete after verified mirror.
-    const canComplete = status === "complete" || (mode === "fork" && preflight.checkpointRecovered);
-
-    if (mode === "resume" && canComplete) {
-      if (
-        !this.sessionStore
-        || typeof this.sessionStore.markIncomplete !== "function"
-      ) {
-        throw runtimeError(
-          "Durable Claude Agent SDK session cannot be marked incomplete before mutation.",
-          { runtimeCode: "RUNTIME_UNAVAILABLE" },
-        );
-      }
-      try {
-        await this.sessionStore.markIncomplete(id);
-      } catch (cause) {
-        throw runtimeError(
-          `Failed to mark durable Claude Agent SDK session incomplete: ${cause instanceof Error ? cause.message : String(cause)}`,
-          { runtimeCode: "RUNTIME_UNAVAILABLE", cause },
-        );
-      }
-    }
-
+  async #completePortability() {
     return {
-      canComplete,
-      parentLocalAvailable: preflight.localAvailable,
-      parentStatusBefore: preflight.status,
-      backfillStatus,
-      backfillFailureReason,
-      checkpointRecovered: preflight.checkpointRecovered ?? false,
-      recoveryCheckpointIds: preflight.recoveryCheckpointIds,
+      statusAfter: null,
+      statusFailureReason: null,
     };
   }
 
-  async #tryBackfillLocalSession(sessionId) {
-    if (
-      !this.sessionStore
-      || typeof this.sessionStore.load !== "function"
-      || typeof this.sessionStore.markComplete !== "function"
-    ) {
-      return {
-        status: null,
-        backfillStatus: "unavailable",
-        failureReason:
-          "Durable SessionStore backfill helpers are unavailable.",
-      };
-    }
-
-    let importSessionToStore;
-    try {
-      importSessionToStore =
-        this.importSessionToStoreImpl
-        ?? await this.loadImportSessionToStore();
-    } catch (cause) {
-      this.events.emit("session-store-backfill-error", cause);
-      return {
-        status: null,
-        backfillStatus: "unavailable",
-        failureReason: clippedSessionStoreReason(cause),
-      };
-    }
-
-    try {
-      await importSessionToStore(
-        sessionId,
-        this.sessionStore,
-        {
-          dir: this.cwd,
-          includeSubagents: true,
-          batchSize: 500,
-        },
-      );
-      const entries = await this.sessionStore.load({
-        projectKey: this.cwd,
-        sessionId,
-      });
-      if (!Array.isArray(entries) || entries.length === 0) {
-        const cause = new Error(
-          "SessionStore backfill produced no readable transcript.",
-        );
-        this.events.emit("session-store-backfill-error", cause);
-        return {
-          status: null,
-          backfillStatus: "failed",
-          failureReason: cause.message,
-        };
-      }
-      await this.sessionStore.markComplete(sessionId);
-      return {
-        status: "complete",
-        backfillStatus: "complete",
-        failureReason: null,
-      };
-    } catch (cause) {
-      this.events.emit("session-store-backfill-error", cause);
-      return {
-        status: null,
-        backfillStatus: "failed",
-        failureReason: clippedSessionStoreReason(cause),
-      };
-    }
-  }
-
-  async #readPortabilityStatus(sessionId) {
-    if (
-      !this.sessionStore
-      || typeof this.sessionStore.getStatus !== "function"
-    ) {
-      return null;
-    }
-    try {
-      const status = await this.sessionStore.getStatus(sessionId);
-      if (
-        status !== null
-        && status !== "complete"
-        && status !== "incomplete"
-      ) {
-        throw new Error("SessionStore returned an invalid portability status.");
-      }
-      return status;
-    } catch (cause) {
-      throw runtimeError(
-        `Failed to inspect durable Claude Agent SDK session status: ${cause instanceof Error ? cause.message : String(cause)}`,
-        { runtimeCode: "RUNTIME_UNAVAILABLE", cause },
-      );
-    }
-  }
-
-  async #completePortability(
-    sessionId,
-    canComplete,
-    mirrorFailureReason,
-    alreadyIncomplete = false,
-  ) {
-    const id = nonblankString(sessionId);
-    if (!id || !this.sessionStore) {
-      return {
-        statusAfter: null,
-        statusFailureReason: null,
-      };
-    }
-
-    let statusAfter = null;
-    let statusFailureReason = null;
-
-    if (mirrorFailureReason) {
-      if (
-        typeof this.sessionStore.discardPendingAppends === "function"
-      ) {
-        this.sessionStore.discardPendingAppends(id);
-      }
-
-      if (alreadyIncomplete) {
-        statusAfter = "incomplete";
-      } else if (
-        typeof this.sessionStore.markIncomplete === "function"
-      ) {
-        try {
-          await this.sessionStore.markIncomplete(id);
-          statusAfter = "incomplete";
-        } catch (cause) {
-          statusFailureReason =
-            clippedSessionStoreReason(cause);
-          this.events.emit("session-store-status-error", cause);
-        }
-      } else {
-        statusFailureReason =
-          "SessionStore markIncomplete() is unavailable.";
-      }
-    } else if (
-      canComplete
-      && typeof this.sessionStore.load === "function"
-      && typeof this.sessionStore.markComplete === "function"
-    ) {
-      try {
-        const entries = await this.sessionStore.load({
-          projectKey: this.cwd,
-          sessionId: id,
-        });
-        if (Array.isArray(entries) && entries.length > 0) {
-          await this.sessionStore.markComplete(id);
-          statusAfter = "complete";
-        }
-      } catch (cause) {
-        statusFailureReason =
-          clippedSessionStoreReason(cause);
-        this.events.emit("session-store-status-error", cause);
-      }
-    }
-
-    if (
-      statusAfter === null
-      && statusFailureReason === null
-      && typeof this.sessionStore.getStatus === "function"
-    ) {
-      try {
-        const observed =
-          await this.sessionStore.getStatus(id);
-        if (
-          observed === null
-          || observed === "complete"
-          || observed === "incomplete"
-        ) {
-          statusAfter = observed;
-        } else {
-          throw new Error(
-            "SessionStore returned an invalid portability status.",
-          );
-        }
-      } catch (cause) {
-        statusFailureReason ??=
-          clippedSessionStoreReason(cause);
-        this.events.emit("session-store-status-error", cause);
-      }
-    }
-
-    return {
-      statusAfter,
-      statusFailureReason,
-    };
-  }
 
   async #resolveListSessions() {
     if (this.listSessionsImpl) return this.listSessionsImpl;
@@ -1040,7 +751,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
         throw attachSessionStoreHealth(
           cause,
           sessionStoreHealthSnapshot({
-            configured: Boolean(this.sessionStore),
+            configured: false,
             mode,
             cwd: this.cwd,
             parentSessionId: parentProviderSessionId,
@@ -1084,11 +795,6 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
       ...(resume ? { resume } : {}),
       ...(parentProviderCheckpointId ? { resumeSessionAt: parentProviderCheckpointId } : {}),
       ...(forkSession ? { forkSession: true } : {}),
-      ...(this.sessionStore
-        ? { sessionStore: forkSession
-          ? checkpointForkSessionStore(this.sessionStore, resume, parentProviderCheckpointId)
-          : this.sessionStore }
-        : {}),
       ...(hooks ? { hooks } : {}),
     };
 
@@ -1226,7 +932,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
           mode === "resume" && portability.canComplete,
         );
       const health = sessionStoreHealthSnapshot({
-        configured: Boolean(this.sessionStore),
+        configured: false,
         mode,
         cwd: this.cwd,
         sessionId: providerSessionId,
@@ -1272,7 +978,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
           mode === "resume" && portability.canComplete,
         );
       const health = sessionStoreHealthSnapshot({
-        configured: Boolean(this.sessionStore),
+        configured: false,
         mode,
         cwd: this.cwd,
         sessionId: providerSessionId,
@@ -1325,12 +1031,9 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
         mirrorFailureReason,
         mode === "resume" && portability.canComplete,
       );
-    if (requireProviderCheckpoint && this.sessionStore && completionState.statusAfter !== "complete") {
-      throw runtimeError("Compact checkpoint did not become durable and complete.", {runtimeCode: "RUNTIME_UNAVAILABLE"});
-    }
     const sessionStoreObservability =
       sessionStoreHealthSnapshot({
-        configured: Boolean(this.sessionStore),
+        configured: false,
         mode,
         cwd: this.cwd,
         sessionId: providerSessionId,

@@ -1347,38 +1347,6 @@ test("native resume startup timeout ends blocked prompt without sending or retry
   assert.equal(closed, 1);
 });
 
-test("native same-session query retains durable mirroring without remote resume materialization", async () => {
-  const { createNativeSessionMirror } = await import("../src/native-session-mirror.mjs");
-  const sessionId = "00000000-0000-4000-8000-000000000001";
-  const key = { projectKey: "-synthetic-workspace", sessionId };
-  const saved = [];
-  const mirror = createNativeSessionMirror({ async append(key, entries) { saved.push({ key, entries }); } }, key);
-  let input;
-  let pending;
-  const handle = await createAgentSdkTurnHandle({
-    prompt: "hello", environment: {}, mode: "resume", parentProviderSessionId: sessionId,
-    resume: sessionId, resumeSessionAt: "checkpoint", requireSameSessionBeforePrompt: true,
-    queryOptions: { sessionStore: mirror },
-    queryImpl: call => {
-      input = call;
-      pending = call.prompt[Symbol.asyncIterator]().next();
-      return { close() {}, async *[Symbol.asyncIterator]() {
-        yield { type: "system", subtype: "init", session_id: sessionId };
-        await pending;
-        await call.options.sessionStore.append(key, [{ uuid: "new-native-entry" }]);
-        yield { type: "result", subtype: "success", session_id: sessionId, result: "OK" };
-      } };
-    },
-  });
-  assert.equal(input.options.resume, sessionId);
-  assert.equal(input.options.resumeSessionAt, "checkpoint");
-  assert.equal(input.options.forkSession, undefined);
-  assert.equal(input.options.env.CLAUDE_CONFIG_DIR, undefined);
-  assert.equal(await input.options.sessionStore.load(key), null);
-  assert.equal((await handle.start()).providerSessionId, sessionId);
-  assert.deepEqual(saved, [{ key, entries: [{ uuid: "new-native-entry" }] }]);
-});
-
 test("native resume cannot return a successful handle result after EOF without identity", async () => {
   let pending;
   const handle = await createAgentSdkTurnHandle({

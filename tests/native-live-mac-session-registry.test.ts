@@ -36,7 +36,7 @@ async function fixture(t: test.TestContext, config: { limit?: number; opening?: 
       async closePersistentSession() { await host.close(); } };
     transports.push(runtime);
     return { kind: "agent_sdk" as const, runtime };
-  }, () => null, null, config.limit ?? 4);
+  }, null, config.limit ?? 4);
   t.after(() => registry.closeAll());
   return { root, registry, calls };
 }
@@ -237,7 +237,7 @@ for (const mode of ["exit", "failure", "failed-close"] as const) test(`idle SDK 
       } };
     };
     return transport;
-  }, () => null, null, 1);
+  }, null, 1);
   t.after(async () => { refuseClose = false; await registry.closeAll(); await rm(root, { recursive: true, force: true }); });
   const binding = await registry.openNew({ conversationId: "idle", expectedWorkingDirectory: null, options: options() });
   end.resolve(); await binding.session.completion.catch(() => {});

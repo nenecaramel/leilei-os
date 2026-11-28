@@ -5,20 +5,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NativeLiveMacWorkingDirectoryRuntimePool as Pool } from "../src/domains/bridge/mac/native-live-mac-working-directory-runtime.js";
 
-test("directory pool keeps durable paths outside the default, canonicalizes, and configures every remote store", async (t) => {
+test("directory pool keeps durable paths outside the default, canonicalizes, and passes the MCP config", async (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "directory-pool-test-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const base = join(root, "default"), historical = join(root, "historical"), alias = join(root, "alias");
   mkdirSync(base); mkdirSync(historical); symlinkSync(historical, alias);
   const calls: unknown[] = [], lifecycle: string[] = [];
-  const store = { remote: true }, mcp = { type: "http" as const, url: "https://mcp.example", headers: {} };
+  const mcp = { type: "http" as const, url: "https://mcp.example", headers: {} };
   const runtime = { abort() {}, async deleteSession(id: string) { lifecycle.push("delete:" + id); }, async compact(id: string) { lifecycle.push("compact:" + id); return { providerSessionId: id }; }, async listSessions(input: unknown) { assert.deepEqual(input, { allDirectories: true, limit: 100, offset: 0 }); return [{ cwd: historical, sessionId: "external", summary: null, customTitle: null, firstPrompt: null, gitBranch: null, lastModified: 1, createdAt: 1 }]; } };
-  const pool = new Pool({}, base, async (_env: unknown, cwd: string, remote: unknown, config: unknown) => { calls.push({ cwd, remote, config }); return { kind: "agent_sdk", runtime }; }, () => store, mcp);
+  const pool = new Pool({}, base, async (_env: unknown, cwd: string, config: unknown) => { calls.push({ cwd, config }); return { kind: "agent_sdk", runtime }; }, mcp);
   const defaultBinding = await pool.resolveWorkingDirectoryRuntime({ expectedWorkingDirectory: null });
   assert.equal(defaultBinding.workingDirectory, base);
   const [first, second] = await Promise.all([pool.resolveWorkingDirectoryRuntime({ expectedWorkingDirectory: historical }), pool.resolveWorkingDirectoryRuntime({ expectedWorkingDirectory: alias })]);
   assert.equal(first.workingDirectory, historical); assert.equal(first.runtime, second.runtime);
-  assert.deepEqual(calls, [{ cwd: base, remote: store, config: mcp }, { cwd: historical, remote: store, config: mcp }]);
+  assert.deepEqual(calls, [{ cwd: base, config: mcp }, { cwd: historical, config: mcp }]);
   await pool.compactSession("parent", historical); await pool.deleteSession("parent", historical);
   assert.deepEqual(lifecycle, ["compact:parent", "delete:parent"]);
   const listed = await pool.listExternalSessions(); assert.equal(listed[0]?.workingDirectory, historical);
@@ -36,13 +36,14 @@ test("directory pool defaults foreground Claude runtimes to local SDK transcript
   const pool = new Pool(
     {},
     root,
-    async (_env: unknown, _cwd: string, sessionStore: unknown) => {
-      observed.push(sessionStore);
+    async (...args: unknown[]) => {
+      observed.push(args.slice(2));
       return { kind: "agent_sdk", runtime };
     },
   );
   await pool.resolveWorkingDirectoryRuntime({ expectedWorkingDirectory: null });
-  assert.deepEqual(observed, [null]);
+  // There is no session-store argument any more: only the (absent) MCP config follows.
+  assert.deepEqual(observed, [[null]]);
 });
 
 
