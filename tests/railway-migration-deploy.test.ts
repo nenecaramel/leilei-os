@@ -156,3 +156,19 @@ test("migration failure logs expose only a controlled stage and safe error finge
   assert.doesNotMatch(source, /error\.stack/);
   assert.doesNotMatch(source, /DATABASE_URL[^\n]*console\.error/);
 });
+
+test("every variable declared for leilei-os is read by the code or by the platform", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const server = (await railwaySpec()).resources.find((resource) => resource.address === "service.leilei-os");
+  assert.ok(server?.variables);
+  // Read by Node or Railway themselves, not by LeileiOS code.
+  const platform = new Set(["NODE_OPTIONS", "RAILWAY_DEPLOYMENT_DRAINING_SECONDS"]);
+  const unread = Object.keys(server.variables).filter((name) => {
+    if (platform.has(name)) return false;
+    try {
+      execFileSync("git", ["grep", "-q", "-w", name, "--", "src", "scripts", "tools", "Dockerfile"], { stdio: "ignore" });
+      return false;
+    } catch { return true; }
+  });
+  assert.deepEqual(unread, [], "delete these from Railway (values saved outside Git first), then from .railway/railway.ts");
+});
