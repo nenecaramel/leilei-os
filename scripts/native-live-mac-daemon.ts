@@ -5,7 +5,7 @@ import { createNativeSessionDrainServer } from "../tools/claude-bridge/src/nativ
 import { startMindRecallSemanticServer } from "../src/domains/bridge/mac/native-live-mac-mind-recall-server.js";
 import { NativeLiveMacMindComparison } from "../src/domains/bridge/mac/native-live-mac-mind-comparison.js";
 import { NativeLiveMacMindLibrary } from "../src/domains/bridge/mac/native-live-mac-mind-library.js";
-import { NativeLiveMacMindLocalRecall } from "../src/domains/bridge/mac/native-live-mac-mind-local-recall.js";
+import { NativeLiveMacMindLocalRecall, warmOnReservation } from "../src/domains/bridge/mac/native-live-mac-mind-local-recall.js";
 import { createKeepAliveFetch } from "../src/domains/bridge/mac/native-live-mac-keepalive-fetch.js";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
@@ -208,8 +208,9 @@ const mindComparison = new NativeLiveMacMindComparison({
 const mindRecallConnection = createKeepAliveFetch();
 const mindLocalRecall = new NativeLiveMacMindLocalRecall({
   library: mindLibrary, scorer: semanticScorer, baseUrl: relayBaseUrl, token: relayToken,
-  fetch: mindRecallConnection.fetch, warm: {intervalMs: 12_000, idleMs: 10 * 60_000},
+  fetch: mindRecallConnection.fetch, warm: {intervalMs: 12_000, idleMs: 30 * 60_000},
 });
+warmOnReservation(relay, () => mindLocalRecall.warm());
 const closeMindRecallServer = await startMindRecallSemanticServer(
   semanticScorer, undefined, mindComparison, mindLocalRecall,
 ).catch(() => null);
