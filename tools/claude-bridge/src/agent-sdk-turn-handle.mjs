@@ -1,5 +1,4 @@
 import { observeNativeSessionStartup } from "./native-session-startup-identity.mjs";
-import { isNativeSessionMirror } from "./native-session-mirror.mjs";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { sdkTurnFailureCode } from "./agent-sdk-transport-support.mjs";
@@ -272,7 +271,7 @@ export async function createAgentSdkTurnHandle({
   }
   if (requireSameSessionBeforePrompt && (mode !== "resume" || forkSession ||
       !nonblankString(resumeSessionAt) || !nonblankString(resume) || resume !== parentProviderSessionId ||
-      (queryOptions.sessionStore && !isNativeSessionMirror(queryOptions.sessionStore, resume)) ||
+      queryOptions.sessionStore !== undefined ||
       queryOptions.persistSession === false || queryOptions.verbatimPrompts === false)) {
     throw new Error("Native resume requires an exact same-session checkpoint without a materializing SessionStore.");
   }

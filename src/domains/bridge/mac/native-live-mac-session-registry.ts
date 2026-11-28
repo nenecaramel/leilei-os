@@ -53,7 +53,6 @@ export class NativeLiveMacSessionRegistry {
     private readonly environment: NodeJS.ProcessEnv,
     private readonly defaultWorkingDirectory: string,
     private readonly createTransport = createNativeLiveMacClaudeTransport,
-    private readonly createSessionStore: () => unknown = () => null,
     private readonly mcpServerConfig: NativeLiveMacMcpServerConfig | null = null,
     private readonly maxSessions = 4,
   ) {
@@ -148,7 +147,7 @@ export class NativeLiveMacSessionRegistry {
   private async launch(entry: Entry, input: OpenInput, restore: NativeLiveMacSessionRestore | null): Promise<NativeLiveMacSessionBinding> {
     const workingDirectory = await resolveNativeLiveMacWorkingDirectory(input.expectedWorkingDirectory ?? this.defaultWorkingDirectory);
     this.assertLive(entry);
-    const { runtime } = await this.createTransport(this.environment, workingDirectory, this.createSessionStore(), this.mcpServerConfig);
+    const { runtime } = await this.createTransport(this.environment, workingDirectory, this.mcpServerConfig);
     if ([...this.entries.values()].some(other => other !== entry && other.runtime === runtime)) {
       throw new Error("Persistent runtime is already owned by another conversation.");
     }

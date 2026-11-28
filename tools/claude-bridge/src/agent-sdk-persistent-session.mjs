@@ -147,7 +147,6 @@ export async function openAgentSdkPersistentSession(owner, checkpoints, options 
           disallowedTools: [...SDK_DISALLOWED_TOOLS],
           ...(owner.artifactEnabled ? { settings: { enableArtifact: true } } : {}),
           ...leileiosMcpQueryOptions(owner.mcpServerConfig, sendFileServer),
-          ...(owner.sessionStore ? { sessionStore: owner.sessionStore } : {}),
           ...(restore ? { resume: restore.sessionId, resumeSessionAt: restore.checkpointId,
             settings: { ...(owner.artifactEnabled ? { enableArtifact: true } : {}), hooks: { SessionStart: [{ hooks: [{
               type: "command", command: `printf '%s' '${startup.startupReceipt}'`,

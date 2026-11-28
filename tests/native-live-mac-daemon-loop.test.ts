@@ -1480,7 +1480,7 @@ for (const reason of ["model changed", "effort changed", "capacity exhausted"] a
   };
   const registry = new NativeLiveMacSessionRegistry({}, root, async () => ({ kind: "agent_sdk", runtime: {
     abort() {}, async openPersistentSession() { launches++; return host; }, async closePersistentSession() { await host.close(); },
-  } }) as never, () => null, null, 1);
+  } }) as never, null, 1);
   const persistent = new NativeLiveMacPersistentExecutor({ attachmentMaterializer: null, outputAttachmentSender: null,
     hasCapacity: () => registry.size < 1,
     createRouter: () => new NativeLiveMacPersistentTurnRouter({ registry, listenerInstanceId,
@@ -1551,7 +1551,7 @@ async function failedInputsFixture(t: { after(fn: () => Promise<void>): void }) 
   };
   const registry = new NativeLiveMacSessionRegistry({}, root, async () => ({ kind: "agent_sdk", runtime: {
     abort() {}, async openPersistentSession() { counts.launches++; return host; }, async closePersistentSession() { await host.close(); },
-  } }) as never, () => null, null, 1);
+  } }) as never, null, 1);
   const persistent = new NativeLiveMacPersistentExecutor({ attachmentMaterializer: null, outputAttachmentSender: null,
     hasCapacity: () => registry.size < 1,
     createRouter: () => new NativeLiveMacPersistentTurnRouter({ registry, listenerInstanceId,

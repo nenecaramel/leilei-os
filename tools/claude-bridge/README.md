@@ -9,8 +9,8 @@ lockfile versions remain unchanged (`@anthropic-ai/claude-agent-sdk@0.3.286`).
 | Module | Owns | Deliberately retained boundary |
 | --- | --- | --- |
 | `claude-transport.mjs` | Abstract transport contract | No SDK or runtime state |
-| `agent-sdk-claude-transport.mjs` | SDK options, session preflight/portability, identity and checkpoint completion, compact, SendFile MCP adapter | Session mutation and durability stay together; callbacks and ordering unchanged |
-| `provider-checkpoint-prefix.mjs` | Pure canonical ancestry validation and query-local SessionStore read views | No SDK/filesystem imports; real store writes still receive their original receiver |
+| `agent-sdk-claude-transport.mjs` | SDK options, local session preflight, identity and checkpoint completion, compact, SendFile MCP adapter | The local SDK transcript is the only source; a `sessionStore` option is refused |
+| `provider-checkpoint-prefix.mjs` | Pure canonical ancestry validation | No SDK/filesystem imports |
 | `agent-sdk-turn-handle.mjs` | Input queue, MCP readiness, interactive callbacks, interrupt and event-consumption lifecycle | One query and one lifecycle owner; no state-machine rewrite |
 | `normalized-events.mjs` | Ordered provider-event projection, attribution, bounded tool output and telemetry | Stateful sequence/stream accumulation remain here; no event schema change |
 | `output-contract.mjs` | Bounded compatibility envelopes, reasoning/binary redaction, provenance and SDK surface map | Its limits differ intentionally from tool-result text projection |
@@ -31,8 +31,9 @@ The interactive Claude SDK receives a custom prompt string containing only Wake 
 ## Host boundaries
 
 `src/domains/bridge/mac/native-live-mac-claude-transport.ts` adapts the SDK bridge
-into the Native Live runtime contract. Relay, runtime executor, durable SessionStore
-append intents and terminal-result outbox remain host responsibilities. The daemon
+into the Native Live runtime contract. Relay, runtime executor and terminal-result
+outbox remain host responsibilities. The `session_store` health field in results
+is kept for the protocol; without a store it always reports `configured: false`. The daemon
 imports local-fork cleanup separately; this refactor does not change startup,
 receipt paths, credentials or the active Claude Code Mind runtime.
 

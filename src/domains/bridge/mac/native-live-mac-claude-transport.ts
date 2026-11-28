@@ -214,7 +214,6 @@ export function resolveNativeLiveMacClaudeTransportKind(
 export async function createNativeLiveMacClaudeTransport(
   environment: NodeJS.ProcessEnv = process.env,
   workingDirectory?: string,
-  sessionStore: unknown = null,
   mcpServerConfig: NativeLiveMacMcpServerConfig | null = null,
 ): Promise<{
   kind: NativeLiveMacClaudeTransportKind;
@@ -240,7 +239,6 @@ export async function createNativeLiveMacClaudeTransport(
     AgentSdkClaudeTransport: new (options: {
       environment: NodeJS.ProcessEnv;
       cwd: string;
-      sessionStore?: unknown;
       toolPermissionPolicy: "auto_allow";
       mcpServerConfig?: NativeLiveMacMcpServerConfig;
     }) => NativeLiveMacClaudeTransport;
@@ -252,7 +250,6 @@ export async function createNativeLiveMacClaudeTransport(
       environment: sanitizeNativeLiveClaudeEnvironment(environment),
       cwd: normalizedWorkingDirectory,
       toolPermissionPolicy: "auto_allow",
-      ...(sessionStore ? { sessionStore } : {}),
       ...(mcpServerConfig ? { mcpServerConfig } : {}),
     }),
   };

@@ -1,6 +1,4 @@
 import { SDK_DISALLOWED_TOOLS } from "./agent-sdk-disallowed-tools.mjs";
-import { isNativeSessionMirror } from "./native-session-mirror.mjs";
-import { checkpointForkSessionStore } from "./provider-checkpoint-prefix.mjs";
 import { createAgentSdkTurnHandle } from "./agent-sdk-turn-handle.mjs";
 import { normalizeAgentSdkExecutionSelection } from "./agent-sdk-execution-selection.mjs";
 import { normalizeAgentSdkContextUsage } from "./agent-sdk-context-observability.mjs";
@@ -70,9 +68,9 @@ export async function executeAgentSdkTurn(owner, checkpoints,
         "Resume/fork Agent SDK interactive turn requires a parent provider session.",
       );
     }
-    if (nativeSessionMirror !== null && (mode !== "resume" || !requireProviderCheckpoint ||
-      !nonblankString(parentProviderCheckpointId) || !owner.sessionStore ||
-      !isNativeSessionMirror(nativeSessionMirror, parentProviderSessionId, owner.sessionStore))) {
+    // Without a SessionStore a native mirror can never be valid; this was already
+    // the outcome of the old check in the only configuration ever deployed.
+    if (nativeSessionMirror !== null) {
       throw runtimeError("Native resume requires an exact durable checkpoint and its original-source mirror.", { runtimeCode: "PROVIDER_SESSION_CONFLICT" });
     }
     if (parentProviderCheckpointId !== null) {
@@ -95,14 +93,12 @@ export async function executeAgentSdkTurn(owner, checkpoints,
           parentProviderSessionId,
           mode,
           parentProviderCheckpointId,
-          nativeSessionMirror === null,
-          nativeSessionMirror === null,
         );
       } catch (cause) {
         throw attachSessionStoreHealth(
           cause,
           sessionStoreHealthSnapshot({
-            configured: Boolean(owner.sessionStore),
+            configured: false,
             mode,
             cwd: owner.cwd,
             parentSessionId: parentProviderSessionId,
@@ -131,7 +127,7 @@ export async function executeAgentSdkTurn(owner, checkpoints,
     const nativeScheduleCommand =
       isNativeClaudeScheduleCommand(prompt);
     if (mode === "resume" && parentProviderCheckpointId !== null
-      && !owner.sessionStore && !nativeScheduleCommand) {
+      && !nativeScheduleCommand) {
       await checkpoints.validateLocalResumeTail(
         parentProviderSessionId, parentProviderCheckpointId, userMessageUuid, failedUserMessageUuids,
       );
@@ -156,12 +152,10 @@ export async function executeAgentSdkTurn(owner, checkpoints,
       queryImpl,
       // The deployed daemon uses local SDK storage (no remote materializer).
       // Protect that actual path too, not only the optional native mirror.
-      requireSameSessionBeforePrompt: nativeSessionMirror !== null || (
+      requireSameSessionBeforePrompt:
         mode === "resume"
         && parentProviderCheckpointId !== null
-        && !owner.sessionStore
-        && !nativeScheduleCommand
-      ),
+        && !nativeScheduleCommand,
       environment: owner.environment,
       cwd: owner.cwd,
       queryOptions: {
@@ -183,11 +177,6 @@ export async function executeAgentSdkTurn(owner, checkpoints,
           owner.mcpServerConfig,
           localSendFileServer,
         ),
-        ...(owner.sessionStore
-          ? { sessionStore: nativeSessionMirror ?? (mode === "fork" || portability.checkpointRecovered
-            ? checkpointForkSessionStore(owner.sessionStore, parentProviderSessionId, parentProviderCheckpointId, portability.checkpointRecovered)
-            : owner.sessionStore) }
-          : {}),
       },
       streaming,
       userMessageUuid,
@@ -248,7 +237,7 @@ export async function executeAgentSdkTurn(owner, checkpoints,
       try {
         handleResult = await completion;
       } catch (cause) {
-        if (!owner.sessionStore && parentProviderSessionId) {
+        if (parentProviderSessionId) {
           owner.localCheckpointAncestry.delete(
             parentProviderSessionId,
           );
@@ -270,7 +259,7 @@ export async function executeAgentSdkTurn(owner, checkpoints,
         throw attachSessionStoreHealth(
           cause,
           sessionStoreHealthSnapshot({
-            configured: Boolean(owner.sessionStore),
+            configured: false,
             mode,
             cwd: owner.cwd,
             sessionId: providerSessionId,
@@ -328,15 +317,14 @@ export async function executeAgentSdkTurn(owner, checkpoints,
           runtimeCode: "PROVIDER_SESSION_CONFLICT", ...result,
         });
       }
-      if ((requireProviderCheckpoint || portability.checkpointRecovered) && sdkMirrorFailureReason(result.events)) {
+      if (requireProviderCheckpoint && sdkMirrorFailureReason(result.events)) {
         throw runtimeError("Claude checkpoint cannot be committed after a failed transcript mirror.", {
           runtimeCode: "RUNTIME_UNAVAILABLE", ...result,
         });
       }
       const providerCheckpointId = await checkpoints.completedCheckpoint(
-        result.providerSessionId, requireProviderCheckpoint || portability.checkpointRecovered, parentProviderCheckpointId,
+        result.providerSessionId, requireProviderCheckpoint, parentProviderCheckpointId,
       );
-      await checkpoints.validateRecoveredCheckpoint(result.providerSessionId, providerCheckpointId, parentProviderCheckpointId, portability);
       const mirrorFailureReason =
         sdkMirrorFailureReason(result.events);
       const completionState =
@@ -346,15 +334,9 @@ export async function executeAgentSdkTurn(owner, checkpoints,
           mirrorFailureReason,
           mode === "resume" && portability.canComplete,
         );
-      if (requireProviderCheckpoint && owner.sessionStore && completionState.statusAfter !== "complete"
-        && !(mode === "resume" && portability.checkpointRecovered && completionState.statusAfter === "incomplete")) {
-        throw runtimeError("Claude provider checkpoint did not become durable and complete.", {
-          runtimeCode: "RUNTIME_UNAVAILABLE", ...result,
-        });
-      }
       const sessionStoreObservability =
         sessionStoreHealthSnapshot({
-          configured: Boolean(owner.sessionStore),
+          configured: false,
           mode,
           cwd: owner.cwd,
           sessionId: result.providerSessionId,

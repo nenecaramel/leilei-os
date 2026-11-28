@@ -22,7 +22,6 @@ const FILES = [
   "tests/native-live-http-relay.integration.test.ts",
   "tests/native-live-lifecycle-boundaries.integration.test.ts",
   "tests/native-live-question-durable-trace.integration.test.ts",
-  "tests/native-live-remote-checkpoint-recovery.integration.test.ts",
   "tests/native-live-structured-projection.integration.test.ts",
   "tests/native-live-task-state.integration.test.ts",
   "tests/native-live-tool-durable-activity.integration.test.ts",

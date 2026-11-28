@@ -43,8 +43,8 @@ test('unseen local history added during SDK loading is not rewound',async()=>{
 test('startup admission denial never constructs the SDK query',async()=>{
  const f=fixture();await assert.rejects(f.open({authorize:async()=>false}),/admission/i);assert.equal(f.calls,0);
 });
-test('remote materializing stores and unavailable local sessions cannot be restored',async()=>{
- const remote=fixture({sessionStore:{load:async()=>[],append:async()=>{}}});await assert.rejects(remote.open(),/local|store|materializ/i);assert.equal(remote.calls,0);
+test('a SessionStore is refused and an unavailable local session cannot be restored',async()=>{
+ assert.throws(()=>fixture({sessionStore:{load:async()=>[],append:async()=>{}}}),/SessionStore is no longer supported/);
  const absent=fixture({local:false});await assert.rejects(absent.open(),/transcript|session/i);assert.equal(absent.calls,0);
 });
 test('abort while native startup waits rejects opening and releases ownership',async()=>{
