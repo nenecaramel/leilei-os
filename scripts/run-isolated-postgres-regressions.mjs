@@ -97,6 +97,7 @@ run([
   "tests/mind-memory-migration.integration.test.ts",
   "tests/retire-product-workspace-migration.test.ts",
   "tests/drop-empty-unused-tables-migration.test.ts",
+  "tests/drop-empty-import-tables-migration.test.ts",
   "tests/retire-product-workspace-schema.integration.test.ts",
   "tests/native-live-external-history.integration.test.ts",
   "tests/claude-account-usage.integration.test.ts",

@@ -4,7 +4,6 @@ export * from "./schema/todo.js";
 export * from "./schema/mcp-ops.js";
 export * from "./schema/toy.js";
 export * from "./schema/health.js";
-export * from "./schema/conversation-import.js";
 export * from "./schema/conversation.js";
 export * from "./schema/native-live-turn.js";
 export * from "./schema/native-live-silence-wake.js";

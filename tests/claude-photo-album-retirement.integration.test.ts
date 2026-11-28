@@ -60,10 +60,20 @@ async function snapshot(sql: ReturnType<typeof postgres>, only?: Record<string, 
     .filter(({ tablename }) => !only || tablename in only);
   const result: Record<string, unknown> = {};
   for (const { tablename } of tables) {
-    const rows = await sql.unsafe(`select to_jsonb(t)::text as row from public."${tablename}" t order by to_jsonb(t)::text`);
+    // 0116 drops these two always-empty columns; every other value must stay identical.
+    const rows = await sql.unsafe(`select (to_jsonb(t) - 'first_seen_import_id' - 'last_seen_import_id')::text as row
+      from public."${tablename}" t order by 1`);
     result[tablename] = rows.map(row => row.row);
   }
   return result;
+}
+
+// Later migrations (0114-0116) drop tables, but only empty ones: compare the tables that
+// remain, and require every vanished one to have been empty.
+function survivors(before: Record<string, unknown>, after: Record<string, unknown>) {
+  const gone = Object.keys(before).filter(table => !(table in after));
+  assert.deepEqual(gone.filter(table => (before[table] as unknown[]).length > 0), [], "only empty tables were dropped");
+  return Object.fromEntries(Object.entries(before).filter(([table]) => table in after));
 }
 
 test("album retirement fresh DB discovers one 0104 then 0105 and bootstraps the official ledger", { skip: !enabled }, async () => {
@@ -91,19 +101,12 @@ test("album retirement upgrades populated 0104 through the official runner witho
     await withDatabase(async (sql, url) => {
       await migrate(drizzle(sql), { migrationsFolder: folder });
       const user = randomUUID(), attachment = randomUUID(), message = randomUUID();
-      const source = randomUUID(), imported = randomUUID(), conversation = randomUUID();
+      const conversation = randomUUID();
       await sql`insert into users(id,email,display_name) values (${user}, 'album-retirement@example.test', 'retirement fixture')`;
-      await sql`insert into conversation_import_sources
-        (id,user_id,provider,original_filename,raw_sha256,raw_bytes)
-        values (${source},${user},'claude','fixture.json',${"c".repeat(64)},1)`;
-      await sql`insert into conversation_import_runs(id,user_id,source_id,parser_version)
-        values (${imported},${user},${source},'retirement-test')`;
-      await sql`insert into conversations
-        (id,user_id,provider,source_conversation_id,source_fingerprint,first_seen_import_id,last_seen_import_id)
-        values (${conversation},${user},'claude','retirement-test',${"d".repeat(64)},${imported},${imported})`;
-      await sql`insert into conversation_messages
-        (id,user_id,conversation_id,source_node_id,role,display_text,source_fingerprint,first_seen_import_id,last_seen_import_id)
-        values (${message},${user},${conversation},'retirement-test','user','preserve source message',${"e".repeat(64)},${imported},${imported})`;
+      // A native conversation: 0116 refuses to run while the import tables hold rows.
+      await sql`insert into conversations (id,user_id,origin) values (${conversation},${user},'native_live')`;
+      await sql`insert into conversation_messages (id,user_id,conversation_id,role,display_text)
+        values (${message},${user},${conversation},'user','preserve source message')`;
       await sql`insert into native_live_chat_attachments
         (id,user_id,object_key,filename,mime_type,size_bytes,sha256,kind,expires_at,content)
         values (${attachment},${user},'retirement-test/shared-attachment','source.jpg','image/jpeg',1,${"a".repeat(64)},'image',now()+interval '1 day',decode('ff','hex'))`;
@@ -120,11 +123,11 @@ test("album retirement upgrades populated 0104 through the official runner witho
       const before = await snapshot(sql);
       officialRunner(url);
       await assertRetired(sql);
-      assert.deepEqual(await snapshot(sql, before), before, "every non-album table and row stays identical");
+      assert.deepEqual(await snapshot(sql, before), survivors(before, await snapshot(sql, before)), "every non-album table and row stays identical");
       const rows = await sql`select created_at::text as created_at from public.leilei_schema_migrations order by created_at`;
       assert.deepEqual(rows.map(row => row.created_at), journal.entries.slice(retirementIndex - 1).map((entry: { when: number }) => String(entry.when)));
       officialRunner(url);
-      assert.deepEqual(await snapshot(sql, before), before);
+      assert.deepEqual(await snapshot(sql, before), survivors(before, await snapshot(sql, before)));
       assert.equal((await sql`select count(*)::int as count from public.leilei_schema_migrations`)[0].count, journal.entries.length - retirementIndex + 1);
     });
   } finally { rmSync(folder, { recursive: true, force: true }); }
