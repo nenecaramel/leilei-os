@@ -284,8 +284,6 @@ implements ImportRepository {
       defaultModel: record.default_model,
       providerMetadata: record.provider_metadata,
       sourceFingerprint: null,
-      firstSeenImportId: null,
-      lastSeenImportId: null,
       createdAt: new Date(record.created_at),
       updatedAt: new Date(record.updated_at),
       archivedAt: record.archived_at
@@ -319,8 +317,6 @@ implements ImportRepository {
       isPrimary: record.is_primary,
       displayText: record.display_text,
       sourceFingerprint: null,
-      firstSeenImportId: null,
-      lastSeenImportId: null,
       createdAt: new Date(record.created_at),
       completedAt: record.completed_at
         ? new Date(record.completed_at)

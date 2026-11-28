@@ -195,8 +195,6 @@ implements NativeLiveConversationRepository {
         provider: null,
         sourceConversationId: null,
         sourceFingerprint: null,
-        firstSeenImportId: null,
-        lastSeenImportId: null,
       })
       .returning({
         id: conversations.id,
@@ -544,8 +542,6 @@ implements NativeLiveConversationRepository {
         completedAt: now,
         sourceNodeId: null,
         sourceFingerprint: null,
-        firstSeenImportId: null,
-        lastSeenImportId: null,
       })
       .returning({
         id: conversationMessages.id,
@@ -596,8 +592,6 @@ implements NativeLiveConversationRepository {
         completedAt: now,
         sourceNodeId: null,
         sourceFingerprint: null,
-        firstSeenImportId: null,
-        lastSeenImportId: null,
       })
       .returning({
         id: conversationMessages.id,

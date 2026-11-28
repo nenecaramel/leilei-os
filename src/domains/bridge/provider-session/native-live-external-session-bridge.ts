@@ -452,16 +452,12 @@ export class NativeLiveExternalSessionBridgeService {
           title,
           provider,
           source_conversation_id,
-          source_fingerprint,
-          first_seen_import_id,
-          last_seen_import_id
+          source_fingerprint
         ) VALUES (
           ${input.userId}::uuid,
           'native_live',
           'active',
           ${title},
-          NULL,
-          NULL,
           NULL,
           NULL,
           NULL
