@@ -18,11 +18,8 @@ import {
 import {
   users,
 } from "./users.js";
-import {
-  conversationImportRuns,
-  type ConversationProvider,
-} from "./conversation-import.js";
 
+export type ConversationProvider = "chatgpt" | "claude";
 export type ConversationOrigin = "legacy_import" | "native_live";
 export type ConversationLifecycleStatus = "active" | "archived" | "deleted";
 export type ConversationMessageStatus = "pending" | "streaming" | "completed" | "error";
@@ -69,8 +66,6 @@ export const conversations = pgTable(
     defaultModel: text("default_model"),
     providerMetadata: jsonb("provider_metadata").$type<Record<string, unknown>>().default(sql`'{}'::jsonb`).notNull(),
     sourceFingerprint: varchar("source_fingerprint", { length: 64 }),
-    firstSeenImportId: uuid("first_seen_import_id"),
-    lastSeenImportId: uuid("last_seen_import_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
@@ -81,21 +76,11 @@ export const conversations = pgTable(
     uniqueIndex("conversations_user_provider_source_uidx").on(table.userId, table.provider, table.sourceConversationId),
     index("conversations_user_origin_updated_idx").on(table.userId, table.origin, table.updatedAt.desc(), table.id.desc()),
     index("conversations_user_provider_updated_idx").on(table.userId, table.provider, table.sourceUpdatedAt.desc(), table.id.desc()),
-    foreignKey({
-      columns: [table.firstSeenImportId, table.userId],
-      foreignColumns: [conversationImportRuns.id, conversationImportRuns.userId],
-      name: "conversations_first_import_user_fk",
-    }).onDelete("restrict").onUpdate("cascade"),
-    foreignKey({
-      columns: [table.lastSeenImportId, table.userId],
-      foreignColumns: [conversationImportRuns.id, conversationImportRuns.userId],
-      name: "conversations_last_import_user_fk",
-    }).onDelete("restrict").onUpdate("cascade"),
     check("conversations_origin_allowed", sql`${table.origin} IN ('legacy_import', 'native_live')`),
     check("conversations_lifecycle_status_allowed", sql`${table.lifecycleStatus} IN ('active', 'archived', 'deleted')`),
     check(
       "conversations_origin_provenance_consistency",
-      sql`(${table.origin} = 'legacy_import' AND ${table.provider} IS NOT NULL AND ${table.sourceConversationId} IS NOT NULL AND ${table.sourceFingerprint} IS NOT NULL AND ${table.firstSeenImportId} IS NOT NULL AND ${table.lastSeenImportId} IS NOT NULL) OR (${table.origin} = 'native_live' AND ${table.provider} IS NULL AND ${table.sourceConversationId} IS NULL AND ${table.sourceFingerprint} IS NULL AND ${table.firstSeenImportId} IS NULL AND ${table.lastSeenImportId} IS NULL)`,
+      sql`(${table.origin} = 'legacy_import' AND ${table.provider} IS NOT NULL AND ${table.sourceConversationId} IS NOT NULL AND ${table.sourceFingerprint} IS NOT NULL) OR (${table.origin} = 'native_live' AND ${table.provider} IS NULL AND ${table.sourceConversationId} IS NULL AND ${table.sourceFingerprint} IS NULL)`,
     ),
     check("conversations_provider_allowed", sql`${table.provider} IS NULL OR ${table.provider} IN ('chatgpt', 'claude')`),
     check("conversations_source_id_not_blank", sql`char_length(btrim(${table.sourceConversationId})) > 0`),
@@ -127,8 +112,6 @@ export const conversationMessages = pgTable(
     isPrimary: boolean("is_primary").default(false).notNull(),
     displayText: text("display_text").default("").notNull(),
     sourceFingerprint: varchar("source_fingerprint", { length: 64 }),
-    firstSeenImportId: uuid("first_seen_import_id"),
-    lastSeenImportId: uuid("last_seen_import_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -146,16 +129,6 @@ export const conversationMessages = pgTable(
       foreignColumns: [table.id, table.conversationId, table.userId],
       name: "conversation_messages_parent_same_conversation_fk",
     }).onDelete("cascade").onUpdate("cascade"),
-    foreignKey({
-      columns: [table.firstSeenImportId, table.userId],
-      foreignColumns: [conversationImportRuns.id, conversationImportRuns.userId],
-      name: "conversation_messages_first_import_user_fk",
-    }).onDelete("restrict").onUpdate("cascade"),
-    foreignKey({
-      columns: [table.lastSeenImportId, table.userId],
-      foreignColumns: [conversationImportRuns.id, conversationImportRuns.userId],
-      name: "conversation_messages_last_import_user_fk",
-    }).onDelete("restrict").onUpdate("cascade"),
     uniqueIndex("conversation_messages_conversation_node_uidx").on(table.conversationId, table.sourceNodeId),
     uniqueIndex("conversation_messages_conversation_source_message_uidx")
       .on(table.conversationId, table.sourceMessageId)
@@ -170,7 +143,7 @@ export const conversationMessages = pgTable(
     check("conversation_messages_status_allowed", sql`${table.status} IN ('pending', 'streaming', 'completed', 'error')`),
     check(
       "conversation_messages_provenance_consistency",
-      sql`(${table.sourceNodeId} IS NULL AND ${table.parentSourceNodeId} IS NULL AND ${table.sourceFingerprint} IS NULL AND ${table.firstSeenImportId} IS NULL AND ${table.lastSeenImportId} IS NULL) OR (${table.sourceNodeId} IS NOT NULL AND ${table.sourceFingerprint} IS NOT NULL AND ${table.firstSeenImportId} IS NOT NULL AND ${table.lastSeenImportId} IS NOT NULL)`,
+      sql`(${table.sourceNodeId} IS NULL AND ${table.parentSourceNodeId} IS NULL AND ${table.sourceFingerprint} IS NULL) OR (${table.sourceNodeId} IS NOT NULL AND ${table.sourceFingerprint} IS NOT NULL)`,
     ),
     check(
       "conversation_messages_role_allowed",

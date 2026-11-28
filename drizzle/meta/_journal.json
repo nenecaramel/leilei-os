@@ -813,6 +813,13 @@
       "when": 1795611186110,
       "tag": "0115_drop_empty_retired_queue_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1795876169336,
+      "tag": "0116_drop_empty_import_tables",
+      "breakpoints": true
     }
   ]
 }
