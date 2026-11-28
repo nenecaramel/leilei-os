@@ -1,6 +1,5 @@
 import { Agent as HttpAgent, request as httpRequest, type IncomingMessage } from "node:http";
 import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
-import { Readable } from "node:stream";
 
 /**
  * A small fetch for the daemon's recall requests that keeps its connection open
@@ -37,7 +36,24 @@ export function createKeepAliveFetch(): {fetch: typeof fetch; close(): void} {
     }
     const status = response.statusCode ?? 0;
     if (status === 204 || status === 304) { response.resume(); return new Response(null, {status, headers: responseHeaders}); }
-    return new Response(Readable.toWeb(response) as ReadableStream, {status, headers: responseHeaders});
+    return new Response(drainingStream(response), {status, headers: responseHeaders});
   }) as typeof fetch;
   return {fetch: keepAliveFetch, close: () => { agents["http:"].destroy(); agents["https:"].destroy(); }};
+}
+
+/**
+ * Like Readable.toWeb, except that cancelling reads the rest and discards it. Node
+ * destroys the socket when a response is cancelled mid-body, which closed the warm
+ * connection on every ping; drained, it goes back to the pool. Bodies here are small.
+ */
+function drainingStream(response: IncomingMessage): ReadableStream<Uint8Array> {
+  let cancelled = false;
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      response.on("data", (chunk: Buffer) => { if (!cancelled) controller.enqueue(new Uint8Array(chunk)); });
+      response.on("end", () => { if (!cancelled) controller.close(); });
+      response.on("error", error => { if (!cancelled) controller.error(error); });
+    },
+    cancel() { cancelled = true; response.resume(); },
+  });
 }
