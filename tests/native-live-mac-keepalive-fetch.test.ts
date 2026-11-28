@@ -54,3 +54,28 @@ test("an aborted request rejects promptly", async t => {
   await assert.rejects(keepAlive.fetch(`${s.url}/slow`, {signal: AbortSignal.timeout(100)}));
   assert.ok(Date.now() - started < 500);
 });
+
+test("discarding a response body drains it instead of closing the connection", async t => {
+  let connections = 0;
+  const s = createServer((_req, res) => {
+    // Headers first, body later: the body is still in flight when it is discarded.
+    res.writeHead(200, {"content-type": "application/json"});
+    res.write("{\"ok\":");
+    setTimeout(() => res.end("true}"), 80);
+  });
+  s.keepAliveTimeout = 60_000;
+  s.on("connection", () => { connections += 1; });
+  await new Promise<void>(r => s.listen(0, "127.0.0.1", r));
+  t.after(() => new Promise<void>(r => { s.closeAllConnections(); s.close(() => r()); }));
+  const url = `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+  const keepAlive = createKeepAliveFetch();
+  t.after(() => keepAlive.close());
+  for (let i = 0; i < 3; i++) {
+    const response = await keepAlive.fetch(`${url}/health`);
+    await response.body?.cancel();
+    await new Promise(r => setTimeout(r, 150));
+  }
+  const last = await keepAlive.fetch(`${url}/health`);
+  assert.deepEqual(await last.json(), {ok: true});
+  assert.equal(connections, 1);
+});
