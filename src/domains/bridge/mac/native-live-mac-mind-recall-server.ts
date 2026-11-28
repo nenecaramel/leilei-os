@@ -26,12 +26,20 @@ async function readJson(request: IncomingMessage, maxBytes: number): Promise<unk
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
+const LOCAL_RECALL_DEFAULT_MS = 1500;
+/** The Hook's remaining wait, less a margin for the socket; anything unreadable keeps the default. */
+export function localRecallBudget(header: string | string[] | undefined): number {
+  const value = typeof header === "string" && /^\d{1,5}$/.test(header) ? Number(header) : NaN;
+  if (!Number.isInteger(value) || value > 10_000) return LOCAL_RECALL_DEFAULT_MS;
+  return Math.max(0, value - 50);
+}
+
 /** Local-only transport for the daemon's existing warm scorer; no Mind storage or queue. */
 export async function startMindRecallSemanticServer(
   scorer: BreathSemanticScorer,
   socketPath = defaultMindRecallSocket(),
   comparison?: {offer(input: MindComparisonOffer): boolean},
-  localRecall?: {recall(input: MindLocalRecallInput): Promise<Record<string, unknown> | null>},
+  localRecall?: {recall(input: MindLocalRecallInput, limits?: {timeoutMs?: number}): Promise<Record<string, unknown> | null>},
 ) {
   await mkdir(dirname(socketPath), {recursive: true, mode: 0o700});
   await chmod(dirname(socketPath), 0o700);
@@ -59,7 +67,7 @@ export async function startMindRecallSemanticServer(
       let input: MindLocalRecallInput;
       try { input = mindLocalRecallInputSchema.parse(await readJson(request, 1024 * 1024)); }
       catch { if (!response.destroyed) response.writeHead(400).end(); return; }
-      const data = await localRecall.recall(input).catch(() => null);
+      const data = await localRecall.recall(input, {timeoutMs: localRecallBudget(request.headers["x-leilei-budget-ms"])}).catch(() => null);
       if (response.destroyed) return;
       if (!data) { response.writeHead(503).end(); return; }
       response.setHeader("Content-Type", "application/json");

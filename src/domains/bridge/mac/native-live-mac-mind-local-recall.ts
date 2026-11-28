@@ -40,25 +40,36 @@ export class NativeLiveMacMindLocalRecall {
     baseUrl: string;
     token: string;
     fetch?: typeof fetch;
-  }) {}
+    /** Keep the server connection open while she is talking; nothing is sent once idle. */
+    warm?: {intervalMs: number; idleMs: number};
+  }) {
+    this.options.library.signal.addEventListener("abort", () => this.stopWarm(), {once: true});
+  }
+
+  private warmTimer: NodeJS.Timeout | undefined;
+  private lastRecallAt = 0;
 
   async recall(input: MindLocalRecallInput, limits: {timeoutMs?: number} = {}): Promise<Record<string, unknown> | null> {
+    const timeoutMs = limits.timeoutMs ?? 1500;
+    if (timeoutMs <= 0) return null;
+    // One budget from the moment the Hook asked: scoring counts against it too.
+    const signal = AbortSignal.any([this.options.library.signal, AbortSignal.timeout(timeoutMs)]);
     const library = this.options.library.current();
     if (!library) { this.options.library.refresh(); return null; }
+    this.keepWarm();
     try {
       const excluded = new Set(input.exclude_ids);
       const eligible = library.memories.filter(memory => !excluded.has(memory.stateId));
-      const scores = eligible.length ? await this.options.scorer.score({
+      const scores = eligible.length ? await untilAborted(signal, this.options.scorer.score({
         query: input.query,
         candidates: eligible.map(memory => ({...memory, kind: "memory" as const})),
-      }) : new Map<string, number>();
+      })) : new Map<string, number>();
       const rows = eligible.map(memory => ({
         id: memory.stateId,
         sem: scores.get(memory.stateId) ?? 0,
         lex: breathLexicalScore(input.query, memory.text),
       }));
       const chosen = chooseMindComparison(rows);
-      const signal = AbortSignal.any([this.options.library.signal, AbortSignal.timeout(limits.timeoutMs ?? 1500)]);
       const response = await untilAborted(signal, (this.options.fetch ?? fetch)(`${this.options.baseUrl}/internal/mind/recall`, {
         method: "POST", redirect: "error", signal,
         headers: {authorization: `Bearer ${this.options.token}`, "content-type": "application/json"},
@@ -79,5 +90,24 @@ export class NativeLiveMacMindLocalRecall {
     } catch {
       return null;
     }
+  }
+
+  private keepWarm(): void {
+    const warm = this.options.warm;
+    this.lastRecallAt = Date.now();
+    if (!warm || warm.idleMs <= 0 || this.warmTimer || this.options.library.signal.aborted) return;
+    this.warmTimer = setInterval(() => {
+      if (Date.now() - this.lastRecallAt >= warm.idleMs) { this.stopWarm(); return; }
+      // Unauthenticated and database-free; only the open connection matters.
+      const signal = AbortSignal.any([this.options.library.signal, AbortSignal.timeout(5000)]);
+      (this.options.fetch ?? fetch)(`${this.options.baseUrl}/health`, {redirect: "error", signal})
+        .then(response => response.body?.cancel(), () => undefined);
+    }, warm.intervalMs);
+    this.warmTimer.unref();
+  }
+
+  private stopWarm(): void {
+    clearInterval(this.warmTimer);
+    this.warmTimer = undefined;
   }
 }

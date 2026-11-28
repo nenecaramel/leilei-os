@@ -6,6 +6,7 @@ import { startMindRecallSemanticServer } from "../src/domains/bridge/mac/native-
 import { NativeLiveMacMindComparison } from "../src/domains/bridge/mac/native-live-mac-mind-comparison.js";
 import { NativeLiveMacMindLibrary } from "../src/domains/bridge/mac/native-live-mac-mind-library.js";
 import { NativeLiveMacMindLocalRecall } from "../src/domains/bridge/mac/native-live-mac-mind-local-recall.js";
+import { createKeepAliveFetch } from "../src/domains/bridge/mac/native-live-mac-keepalive-fetch.js";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -203,8 +204,11 @@ const mindLibrary = new NativeLiveMacMindLibrary({
 const mindComparison = new NativeLiveMacMindComparison({
   baseUrl: relayBaseUrl, token: relayToken, scorer: semanticScorer, library: mindLibrary,
 });
+// Its own keep-alive connection: Railway keeps an idle one about 15-40 s, Node's fetch only 4 s.
+const mindRecallConnection = createKeepAliveFetch();
 const mindLocalRecall = new NativeLiveMacMindLocalRecall({
   library: mindLibrary, scorer: semanticScorer, baseUrl: relayBaseUrl, token: relayToken,
+  fetch: mindRecallConnection.fetch, warm: {intervalMs: 12_000, idleMs: 10 * 60_000},
 });
 const closeMindRecallServer = await startMindRecallSemanticServer(
   semanticScorer, undefined, mindComparison, mindLocalRecall,
@@ -676,4 +680,5 @@ await persistentRuntime.closeAll();
 await closeMindRecallServer?.();
 await mindComparison.close();
 await mindLibrary.close();
+mindRecallConnection.close();
 daemonLock.release();
