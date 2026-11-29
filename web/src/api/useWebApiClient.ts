@@ -22,6 +22,10 @@ export function useWebApiClient(): WebApiClient {
           scope: authConfig.scope,
         },
       });
+      // Auth0 resolves undefined when its session expiry ceiling is reached.
+      if (!accessToken) {
+        throw new WebApiError(401, "missing_access_token", "Sign in again to continue.");
+      }
       const headers = new Headers(init.headers);
       headers.set("Authorization", `Bearer ${accessToken}`);
       if (init.body && !headers.has("Content-Type")) {
