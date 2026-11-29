@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { breathLexicalScore } from "../../runtime/breath/breath-recall.js";
 import type { BreathSemanticScorer } from "../../runtime/breath/breath-semantic-recall.js";
-import { chooseMindComparison } from "./native-live-mac-mind-comparison.js";
+import { chooseMindRecall } from "./native-live-mac-mind-choice.js";
 import { untilAborted, type NativeLiveMacMindLibrary } from "./native-live-mac-mind-library.js";
 
 const uuid = z.guid();
@@ -70,7 +70,7 @@ export class NativeLiveMacMindLocalRecall {
         sem: scores.get(memory.stateId) ?? 0,
         lex: breathLexicalScore(input.query, memory.text),
       }));
-      const chosen = chooseMindComparison(rows);
+      const chosen = chooseMindRecall(rows);
       const response = await untilAborted(signal, (this.options.fetch ?? fetch)(`${this.options.baseUrl}/internal/mind/recall`, {
         method: "POST", redirect: "error", signal,
         headers: {authorization: `Bearer ${this.options.token}`, "content-type": "application/json"},

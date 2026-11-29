@@ -5,13 +5,12 @@ import { join } from "node:path";
 import { request as httpRequest } from "node:http";
 import { pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
-import { isMindComparisonOn, isMindHookPaused, isMindLocalRecallOn } from "./toggle.mjs";
+import { isMindHookPaused, isMindLocalRecallOn } from "./toggle.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SEEN = 20000;
 export const HOOK_DEADLINE_MS = 3800;
 const DELIVERY_RESERVE_MS = 400;
-const COMPARISON_CAP_MS = 150;
 // The Mac answers in a few hundred milliseconds; past this the old path still has time.
 const LOCAL_RECALL_CAP_MS = 1200;
 const SIGNED_TOKEN = /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
@@ -535,20 +534,6 @@ async function readResponse(response, maxBytes) {
 
 const localSocket = config => config.semantic_socket || join(homedir(), ".leileios", "claude-code-mind", "semantic.sock");
 
-// Trial record for the Mac daemon, sent only after the real recall has finished.
-// Best effort within a short cap: it can neither change nor fail that recall.
-async function offerComparison(config, offer) {
-  if (!await isMindComparisonOn()) return;
-  await new Promise((resolve, reject) => {
-    const request = httpRequest({socketPath: localSocket(config), path: "/compare", method: "POST",
-      signal: AbortSignal.timeout(COMPARISON_CAP_MS), headers: {"content-type": "application/json"}}, response => {
-      response.resume(); resolve();
-    });
-    request.on("error", reject);
-    request.end(JSON.stringify(offer));
-  });
-}
-
 // The Mac chooses from its copy of the library; the server checks that copy is
 // current, renders the context and signs the receipt. Any failure returns null.
 async function localRecall(config, body, timeoutMs) {
@@ -658,7 +643,7 @@ async function commitRecallContext(config, input, snapshot, data, exclude, outpu
   });
 }
 
-async function recallForPrompt(config, input, invocationStarted, output, observed) {
+async function recallForPrompt(config, input, invocationStarted, output) {
   const snapshot = await withState(config, input.session_id, async (state, save) => {
     // Rewind/resend needs no event detection: dedupe is recomputed from the active
     // transcript chain each prompt, so local state never accumulates injections.
@@ -671,7 +656,6 @@ async function recallForPrompt(config, input, invocationStarted, output, observe
   // Keep existing written IDs first; the server accepts at most MAX_SEEN.
   // If the chain contributes too many IDs, dropping the tail only weakens dedupe.
   const exclude = [...new Set([...snapshot.written_ids, ...chainIds])].slice(0, MAX_SEEN);
-  observed.exclude_ids = exclude;
   const body = {
     session_id: input.session_id,
     query: input.prompt,
@@ -685,12 +669,10 @@ async function recallForPrompt(config, input, invocationStarted, output, observe
   await recordDiagnostic(config, "UserPromptSubmit", data ? "local_recall" : "local_unavailable");
   if (!data) data = await remoteRecall(config, input, body, invocationStarted, remaining);
   if (!data) return;
-  if (!data.context || data.memory_ids.some(id => exclude.includes(id))) { observed.outcome = "empty"; return; }
+  if (!data.context || data.memory_ids.some(id => exclude.includes(id))) return;
   await commitRecallContext(config, input, snapshot, data, exclude, async text => {
     await output(text);
-    observed.outcome = "delivered"; observed.current_ids = data.memory_ids;
   });
-  if (observed.outcome !== "delivered") observed.outcome = "empty";
 }
 
 // The path used before local recall, unchanged: server recall, then optional local scoring.
@@ -758,13 +740,7 @@ export async function runHook(input, output = text => new Promise((resolve, reje
     return;
   }
   if (input.hook_event_name !== "UserPromptSubmit" || typeof input.prompt !== "string" || !input.prompt.trim() || input.prompt.length > 16000) return;
-  const observed = {outcome: "failed", current_ids: [], exclude_ids: []};
-  try {
-    await recallForPrompt(config, input, invocationStarted, output, observed);
-  } finally {
-    await offerComparison(config, {session: hash(input.session_id), query: input.prompt, ...observed,
-      current_ms: Date.now() - invocationStarted}).catch(() => undefined);
-  }
+  await recallForPrompt(config, input, invocationStarted, output);
 }
 
 async function main() {

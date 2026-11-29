@@ -136,7 +136,7 @@ test("/recall on the private socket answers with the server data or 503", async 
   const socketPath = join(directory, "semantic.sock");
   const seen: unknown[] = [];
   let answer: Record<string, unknown> | null = {context: CONTEXT, memory_ids: [A]};
-  const close = await startMindRecallSemanticServer({score: async () => new Map()}, socketPath, undefined, {
+  const close = await startMindRecallSemanticServer({score: async () => new Map()}, socketPath, {
     recall: async (body: MindLocalRecallInput) => { seen.push(body); return answer; },
   });
   t.after(close);
@@ -209,7 +209,7 @@ test("/recall passes the Hook's remaining budget to the local recall", async t =
   t.after(() => rm(directory, {recursive: true, force: true}));
   const socketPath = join(directory, "semantic.sock");
   const limits: Array<number | undefined> = [];
-  const close = await startMindRecallSemanticServer({score: async () => new Map()}, socketPath, undefined, {
+  const close = await startMindRecallSemanticServer({score: async () => new Map()}, socketPath, {
     recall: async (_body: MindLocalRecallInput, limit?: {timeoutMs?: number}) => { limits.push(limit?.timeoutMs); return null; },
   });
   t.after(close);

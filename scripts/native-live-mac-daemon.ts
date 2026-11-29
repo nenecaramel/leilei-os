@@ -3,7 +3,6 @@ import { NativeLiveMacSilenceWakeSwitch } from "../src/domains/bridge/mac/native
 import { NativeLiveMacPersistentRuntime } from "../src/domains/bridge/mac/native-live-mac-persistent-runtime.js";
 import { createNativeSessionDrainServer } from "../tools/claude-bridge/src/native-session-daemon-drain.mjs";
 import { startMindRecallSemanticServer } from "../src/domains/bridge/mac/native-live-mac-mind-recall-server.js";
-import { NativeLiveMacMindComparison } from "../src/domains/bridge/mac/native-live-mac-mind-comparison.js";
 import { NativeLiveMacMindLibrary } from "../src/domains/bridge/mac/native-live-mac-mind-library.js";
 import { NativeLiveMacMindLocalRecall, warmOnReservation } from "../src/domains/bridge/mac/native-live-mac-mind-local-recall.js";
 import { createKeepAliveFetch } from "../src/domains/bridge/mac/native-live-mac-keepalive-fetch.js";
@@ -193,15 +192,11 @@ const closeHandoffServer = await createNativeSessionDrainServer({
 });
 // Both Native Live and the optional Hook use the existing E5 scorer on demand.
 // No startup Memory download, snapshot timer or hybrid model worker.
-// The cache also has room for the comparison's whole library, so it cannot evict /score.
+// The cache also has room for the local recall's whole library, so it cannot evict /score.
 const semanticScorer = new LocalE5BreathSemanticScorer({ passageCacheLimit: 4096 });
-// Trial only: idle until the Hook's local comparison switch offers a finished recall.
-// One on-demand copy of the Memory library serves the local recall and the trial.
+// One on-demand copy of the Memory library serves the local recall.
 const mindLibrary = new NativeLiveMacMindLibrary({
   baseUrl: relayBaseUrl, token: relayToken, scorer: semanticScorer,
-});
-const mindComparison = new NativeLiveMacMindComparison({
-  baseUrl: relayBaseUrl, token: relayToken, scorer: semanticScorer, library: mindLibrary,
 });
 // Its own keep-alive connection: Railway keeps an idle one about 15-40 s, Node's fetch only 4 s.
 const mindRecallConnection = createKeepAliveFetch();
@@ -211,7 +206,7 @@ const mindLocalRecall = new NativeLiveMacMindLocalRecall({
 });
 warmOnReservation(relay, () => mindLocalRecall.warm());
 const closeMindRecallServer = await startMindRecallSemanticServer(
-  semanticScorer, undefined, mindComparison, mindLocalRecall,
+  semanticScorer, undefined, mindLocalRecall,
 ).catch(() => null);
 const loop = new NativeLiveMacDaemonLoop(
   listenerInstanceId,
@@ -678,7 +673,6 @@ while (!stopping) {
 await closeHandoffServer();
 await persistentRuntime.closeAll();
 await closeMindRecallServer?.();
-await mindComparison.close();
 await mindLibrary.close();
 mindRecallConnection.close();
 daemonLock.release();
