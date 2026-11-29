@@ -10,6 +10,7 @@ lockfile versions remain unchanged (`@anthropic-ai/claude-agent-sdk@0.3.286`).
 | --- | --- | --- |
 | `claude-transport.mjs` | Abstract transport contract | No SDK or runtime state |
 | `agent-sdk-claude-transport.mjs` | SDK options, local session preflight, identity and checkpoint completion, compact, SendFile MCP adapter | The local SDK transcript is the only source; a `sessionStore` option is refused |
+| `agent-sdk-local-checkpoints.mjs` | Local transcript reads, checkpoint ancestry proof and cache, resume/rewind tail checks, parent-session preflight | Reads the transport's cwd, importer and ancestry cache at call time; owns no state |
 | `provider-checkpoint-prefix.mjs` | Pure canonical ancestry validation | No SDK/filesystem imports |
 | `agent-sdk-turn-handle.mjs` | Input queue, MCP readiness, interactive callbacks, interrupt and event-consumption lifecycle | One query and one lifecycle owner; no state-machine rewrite |
 | `normalized-events.mjs` | Ordered provider-event projection, attribution, bounded tool output and telemetry | Stateful sequence/stream accumulation remain here; no event schema change |
