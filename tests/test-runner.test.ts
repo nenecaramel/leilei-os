@@ -41,10 +41,14 @@ function run(root: string, args: string[] = []) {
 }
 
 test("shared-resource opt-ins force serial execution; callers cannot override isolation", () => {
-  assert.equal(testConcurrency({}), 2);
+  // Ordinary runs use the machine's cores, at least two and at most six.
+  assert.equal(testConcurrency({}, false, 1), 2);
+  assert.equal(testConcurrency({}, false, 4), 4);
+  assert.equal(testConcurrency({}, false, 10), 6);
   assert.equal(testConcurrency({}, true), 1);
+  assert.equal(testConcurrency({}, true, 10), 1);
   for (const key of ["RUN_DATABASE_INTEGRATION_TEST", "DATABASE_URL", "UI_TEST_DEVICE", "IOS_SIMULATOR_UDID", "SAFARI_WEBDRIVER_URL", "LIFECYCLE_BOUNDARY_FIXTURES"]) {
-    for (const value of ["1", "0", "false"]) assert.equal(testConcurrency({ [key]: value }), 1);
+    for (const value of ["1", "0", "false"]) assert.equal(testConcurrency({ [key]: value }, false, 10), 1);
   }
   for (const argument of ["--test-concurrency=8", "--test-concurrency", "--test-isolation=none", "--experimental-test-isolation=none"]) {
     assert.throws(() => testPlan(".", [argument], {}), /managed by the test runner/);

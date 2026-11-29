@@ -5,7 +5,8 @@ build use Node 24, matching Web's declared engine and CI. Install the locked
 root and Web dependencies before running component tests.
 
 - `pnpm test`: discover every regular `tests/**/*.test.ts` file, sorted, with
-  Node's default process isolation and at most two file processes.
+  Node's default process isolation and one file process per available core
+  (at least two, at most six; four on GitHub's standard runner).
 - `pnpm test:serial`: run the exact same files with one file process.
 - `pnpm test:profile`: run the complete suite and additionally write
   `test-results/timings.jsonl` (ignored by Git).

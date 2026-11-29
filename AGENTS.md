@@ -65,7 +65,8 @@ owner-tuned on device. Do not pin it in tests. Source-conservation tests strip
 it with `tests/helpers/swift-paint.ts`; assert structure, actions, state owners
 and data flow instead, and check numeric geometry in Swift fixtures.
 
-The complete ordinary suite uses two isolated file processes. Shared-resource
+The complete ordinary suite runs one isolated process per file, as many at once as
+the machine has cores (at least two, at most six). Shared-resource
 opt-ins force serial execution; use `pnpm test:serial` for an explicit baseline
 and `pnpm test:profile` for metadata-only timing output. Keep database/device
 acceptance isolated and the production runtime gate serial. See
