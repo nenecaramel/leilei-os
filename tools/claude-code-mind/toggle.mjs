@@ -5,8 +5,6 @@ import { pathToFileURL } from "node:url";
 
 const defaultHome = () => process.env.LEILEI_MIND_HOME || join(homedir(), ".claude", "leileios-mind");
 const pausedPath = home => join(home, "disabled");
-// Off unless this file exists. It only adds a local comparison record; recall is unchanged.
-const comparisonPath = home => join(home, "compare");
 // On unless this file exists. Off sends every recall the old way, straight to the server.
 const localOffPath = home => join(home, "local-off");
 
@@ -37,13 +35,6 @@ async function setMarker(path, present, content) {
   }
 }
 
-export const isMindComparisonOn = (home = defaultHome()) => exists(comparisonPath(home));
-
-export async function setMindComparison(on, home = defaultHome()) {
-  await setMarker(comparisonPath(home), on, "on\n");
-  return isMindComparisonOn(home);
-}
-
 export const isMindLocalRecallOn = async (home = defaultHome()) => !await exists(localOffPath(home));
 
 export async function setMindLocalRecall(on, home = defaultHome()) {
@@ -64,12 +55,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     if (action === "off" || action === "on") {
       await setMindHookPaused(action === "off");
-    } else if (action === "compare-on" || action === "compare-off") {
-      await setMindComparison(action === "compare-on");
     } else if (action === "local-on" || action === "local-off") {
       await setMindLocalRecall(action === "local-on");
     } else if (action !== "status") {
-      throw new Error("Usage: node ~/.claude/leileios-mind/toggle.mjs on|off|local-on|local-off|compare-on|compare-off|status");
+      throw new Error("Usage: node ~/.claude/leileios-mind/toggle.mjs on|off|local-on|local-off|status");
     }
     console.log(await isMindHookPaused()
       ? "Mind Hook OFF: Claude will not request LeileiOS memory."
@@ -77,9 +66,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(await isMindLocalRecallOn()
       ? "Local recall ON: the Mac chooses, the server checks and signs; old path when unavailable."
       : "Local recall OFF: every recall goes straight to the server.");
-    console.log(await isMindComparisonOn()
-      ? "Comparison ON: finished recalls are also scored locally and logged on this Mac."
-      : "Comparison OFF.");
   } catch (error) {
     console.error(error?.message ?? String(error));
     process.exitCode = 1;

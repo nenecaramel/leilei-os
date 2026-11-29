@@ -3,7 +3,6 @@ import { mkdir, chmod, lstat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { z } from "zod";
-import { mindComparisonOfferSchema, type MindComparisonOffer } from "./native-live-mac-mind-comparison.js";
 import { mindLocalRecallInputSchema, type MindLocalRecallInput } from "./native-live-mac-mind-local-recall.js";
 import type { BreathSemanticScorer } from "../../runtime/breath/breath-semantic-recall.js";
 
@@ -38,7 +37,6 @@ export function localRecallBudget(header: string | string[] | undefined): number
 export async function startMindRecallSemanticServer(
   scorer: BreathSemanticScorer,
   socketPath = defaultMindRecallSocket(),
-  comparison?: {offer(input: MindComparisonOffer): boolean},
   localRecall?: {recall(input: MindLocalRecallInput, limits?: {timeoutMs?: number}): Promise<Record<string, unknown> | null>},
 ) {
   await mkdir(dirname(socketPath), {recursive: true, mode: 0o700});
@@ -53,15 +51,6 @@ export async function startMindRecallSemanticServer(
   }
   let busy = false;
   const server = createServer(async (request, response) => {
-    if (comparison && request.method === "POST" && request.url === "/compare") {
-      // Independent of the scorer's busy flag: the real recall never waits for this.
-      try {
-        const input = mindComparisonOfferSchema.parse(await readJson(request, 1024 * 1024));
-        comparison.offer(input);
-        response.writeHead(202).end();
-      } catch { if (!response.destroyed) response.writeHead(400).end(); }
-      return;
-    }
     if (localRecall && request.method === "POST" && request.url === "/recall") {
       // Its own path: the scorer's busy flag only guards the legacy /score route.
       let input: MindLocalRecallInput;
