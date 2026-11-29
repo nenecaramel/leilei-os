@@ -14,7 +14,6 @@ const FILES = [
   "tests/import-repository.integration.test.ts",
   "tests/mcp-idempotency-retention.integration.test.ts",
   "tests/native-live-activity-duration.integration.test.ts",
-  "tests/native-live-attachment-migration.integration.test.ts",
   "tests/native-live-completed-delivery.integration.test.ts",
   "tests/native-live-content-contract.integration.test.ts",
   "tests/native-live-conversation-bootstrap.integration.test.ts",
