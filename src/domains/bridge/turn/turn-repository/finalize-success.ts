@@ -624,8 +624,6 @@ async function appendWakeAssistantMessage(
       role: "assistant",
       status: "completed",
       completedAt: now,
-      sourceNodeId: null,
-      sourceFingerprint: null,
     })
     .returning({
       id: conversationMessages.id,
