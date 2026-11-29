@@ -5,8 +5,11 @@ import test from "node:test";
 import { getTableName, is, Table } from "drizzle-orm";
 import postgres from "postgres";
 import * as schema from "../src/database/schema.js";
+import { restorePre0117Shape } from "./helpers/pre-0117-conversation-shape.js";
 
 const MIGRATION = readFileSync(new URL("../drizzle/0116_drop_empty_import_tables.sql", import.meta.url), "utf8");
+// 0117 later drops the legacy columns 0116 still relies on; the test rebuilds them first.
+const NEXT = readFileSync(new URL("../drizzle/0117_drop_legacy_import_columns.sql", import.meta.url), "utf8");
 const TABLES = ["conversation_import_runs", "conversation_import_sources"];
 const COLUMNS = ["first_seen_import_id", "last_seen_import_id"];
 const LIVE = ["conversations", "conversation_messages"];
@@ -58,11 +61,13 @@ test("0116 drops the import tables and columns only while nothing is in them",
       constraints: (await tx`SELECT conrelid::regclass::text AS on_table, conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
         WHERE connamespace = 'public'::regnamespace AND conrelid::regclass::text IN ${db(LIVE)} ORDER BY 1, 2`).map(row => ({...row})),
     });
-    const apply = async (tx: postgres.TransactionSql) => {
-      for (const part of MIGRATION.split("--> statement-breakpoint")) if (part.trim()) await tx.unsafe(part);
+    const applySql = async (tx: postgres.TransactionSql, text: string) => {
+      for (const part of text.split("--> statement-breakpoint")) if (part.trim()) await tx.unsafe(part);
     };
+    const apply = (tx: postgres.TransactionSql) => applySql(tx, MIGRATION);
     const run = (fill: ((tx: postgres.TransactionSql) => Promise<void>) | null, check: (tx: postgres.TransactionSql) => Promise<void>) =>
       db.begin(async tx => {
+        await restorePre0117Shape(tx);
         await restoreOldShape(tx);
         if (fill) await fill(tx);
         await check(tx);
@@ -76,6 +81,7 @@ test("0116 drops the import tables and columns only while nothing is in them",
       await run(null, async tx => {
         assert.notDeepEqual(await shape(tx), migrated, "the old shape is really restored");
         await apply(tx);
+        await applySql(tx, NEXT);
         assert.deepEqual(await shape(tx), migrated);
       });
 
