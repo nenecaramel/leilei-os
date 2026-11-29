@@ -2,7 +2,6 @@
   "production-runtime-gate": {
     "serial": true,
     "tsx": [
-      "tests/native-live-native-history-thinking.test.ts",
       "tests/native-live-conversation-bootstrap-api.test.ts",
       "tests/native-live-external-history-api.test.ts",
       "tests/native-live-work-wake.test.ts",

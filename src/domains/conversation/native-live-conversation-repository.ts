@@ -192,9 +192,6 @@ implements NativeLiveConversationRepository {
         origin: "native_live",
         title: input.title ?? null,
         lifecycleStatus: "active",
-        provider: null,
-        sourceConversationId: null,
-        sourceFingerprint: null,
       })
       .returning({
         id: conversations.id,
@@ -540,8 +537,6 @@ implements NativeLiveConversationRepository {
         role: "user",
         status: "completed",
         completedAt: now,
-        sourceNodeId: null,
-        sourceFingerprint: null,
       })
       .returning({
         id: conversationMessages.id,
@@ -590,8 +585,6 @@ implements NativeLiveConversationRepository {
         role: "assistant",
         status: "completed",
         completedAt: now,
-        sourceNodeId: null,
-        sourceFingerprint: null,
       })
       .returning({
         id: conversationMessages.id,
