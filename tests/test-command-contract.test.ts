@@ -12,7 +12,8 @@ test("root test script is the deterministic CSS-aware canonical gate", () => {
   assert.equal(packageJson.scripts?.test, "node scripts/run-tests.mjs");
   const plan = testPlan(resolve("."), [], {});
   assert.equal(plan.argv[plan.argv.indexOf("--import") + 1], resolve("tests/register-css-loader.mjs"));
-  assert.ok(plan.argv.includes("--test-concurrency=2"));
+  assert.ok(plan.concurrency >= 2 && plan.concurrency <= 6);
+  assert.ok(plan.argv.includes(`--test-concurrency=${plan.concurrency}`));
   assert.ok(testPlan(resolve("."), ["--serial"], {}).argv.includes("--test-concurrency=1"));
 });
 

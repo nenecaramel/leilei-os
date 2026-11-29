@@ -2,14 +2,16 @@ import { readdirSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import { constants } from 'node:os';
+import { availableParallelism, constants } from 'node:os';
 
-export function testConcurrency(env, serial = false) {
+export function testConcurrency(env, serial = false, cpus = availableParallelism()) {
   // Opt-in suites may share a database, simulator, browser or fixture path.
   const optIn = Object.entries(env).some(([key, value]) =>
     /^(RUN_|UI_|.*SIMULATOR|SAFARI_WEBDRIVER_URL$|DATABASE_URL$|LIFECYCLE_BOUNDARY_FIXTURES$)/.test(key) &&
     value != null && value !== '');
-  return serial || optIn ? 1 : 2;
+  // Each file process spends much of its time starting tsx, so ordinary runs
+  // use the cores they have. Six keeps timing-bounded tests clear of contention.
+  return serial || optIn ? 1 : Math.min(6, Math.max(2, cpus));
 }
 
 export function testFiles(root) {
