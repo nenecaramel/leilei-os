@@ -1,7 +1,7 @@
 import { SDK_DISALLOWED_TOOLS } from "./agent-sdk-disallowed-tools.mjs";
 import { openAgentSdkPersistentSession } from "./agent-sdk-persistent-session.mjs";
 import { executeAgentSdkTurn } from "./agent-sdk-foreground-execution.mjs";
-import { durableCheckpointPrefix } from "./provider-checkpoint-prefix.mjs";
+import { AgentSdkLocalCheckpoints } from "./agent-sdk-local-checkpoints.mjs";
 import { EventEmitter } from "node:events";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -24,10 +24,6 @@ import {
   loadDefaultQuery,
   createDefaultSendFileMcpServer,
   nonblankString,
-  sdkInterruptedTailStart,
-  sdkRefusalTailStart,
-  sdkAuthenticationFailureTailStart,
-  sdkFailedReplyTailStart,
   sdkResultFailed,
   sdkMirrorFailed,
   clippedSessionStoreReason,
@@ -42,6 +38,8 @@ import {
 export { durableCheckpointPrefix } from "./provider-checkpoint-prefix.mjs";
 
 export class AgentSdkClaudeTransport extends ClaudeTransport {
+  #checkpoints;
+
   constructor({
     queryImpl = null,
     loadQuery = loadDefaultQuery,
@@ -113,6 +111,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
     this.activeSessionHost = null;
     this.legacyOperation = null;
     this.abortRequested = false;
+    this.#checkpoints = new AgentSdkLocalCheckpoints(this, () => this.#resolveSessionMessages());
   }
 
   // The daemon's persistent executor owns this session across logical turns.
@@ -134,12 +133,12 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
 
   async #openPersistentSession(options = {}, restore = null) {
     return openAgentSdkPersistentSession(this, {
-      requireSession: (...args) => this.#requireSession(...args),
-      requireCheckpoint: (...args) => this.#requireCheckpoint(...args),
-      validateLocalResumeTail: (...args) => this.#validateLocalResumeTail(...args),
-      validateLocalRewindTail: (...args) => this.#validateLocalRewindTail(...args),
+      requireSession: (...args) => this.#checkpoints.requireSession(...args),
+      requireCheckpoint: (...args) => this.#checkpoints.requireCheckpoint(...args),
+      validateLocalResumeTail: (...args) => this.#checkpoints.validateLocalResumeTail(...args),
+      validateLocalRewindTail: (...args) => this.#checkpoints.validateLocalRewindTail(...args),
       resolveQuery: (...args) => this.#resolveQuery(...args),
-      checkpointEntries: (...args) => this.#checkpointEntries(...args),
+      checkpointEntries: (...args) => this.#checkpoints.checkpointEntries(...args),
     }, options, restore);
   }
 
@@ -205,13 +204,13 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
 
   async #executeTurn(prompt, options = {}) {
     return executeAgentSdkTurn(this, {
-      requireCheckpoint: (...args) => this.#requireCheckpoint(...args),
-      prepareSessionForTurn: (...args) => this.#prepareSessionForTurn(...args),
+      requireCheckpoint: (...args) => this.#checkpoints.requireCheckpoint(...args),
+      prepareSessionForTurn: (...args) => this.#checkpoints.prepareSessionForTurn(...args),
       resolveQuery: (...args) => this.#resolveQuery(...args),
-      validateLocalResumeTail: (...args) => this.#validateLocalResumeTail(...args),
-      validateLocalRewindTail: (...args) => this.#validateLocalRewindTail(...args),
-      completePortability: (...args) => this.#completePortability(...args),
-      completedCheckpoint: (...args) => this.#completedCheckpoint(...args),
+      validateLocalResumeTail: (...args) => this.#checkpoints.validateLocalResumeTail(...args),
+      validateLocalRewindTail: (...args) => this.#checkpoints.validateLocalRewindTail(...args),
+      completePortability: (...args) => this.#checkpoints.completePortability(...args),
+      completedCheckpoint: (...args) => this.#checkpoints.completedCheckpoint(...args),
     }, prompt, options);
   }
 
@@ -408,247 +407,6 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
     this.activeQuery?.close?.();
   }
 
-  async #checkpointEntries(sessionId, required, bounds = null) {
-    let size=0;
-    const check=batch=>{
-      if(!bounds)return;
-      size+=Buffer.byteLength(JSON.stringify(batch));
-      if(size>bounds.maxBytes||batch.length>bounds.maxEntries)throw new Error("Native recovery snapshot exceeds its bound.");
-    };
-    if (!required) return [];
-    const entries = [];
-    const importer = this.importSessionToStoreImpl ?? await this.loadImportSessionToStore();
-    try { await importer(sessionId, {
-      append: async (key, batch) => { if (!key.subpath) { check(batch); if(bounds&&entries.length+batch.length>bounds.maxEntries)throw new Error("Native recovery snapshot exceeds its bound.");entries.push(...batch); } },
-      load: async () => null,
-    }, { dir: this.cwd, includeSubagents: false, batchSize: 500 });
-    } catch (cause) {
-      throw runtimeError("Claude provider transcript is unavailable for checkpoint addressing.", {
-        runtimeCode: "NO_PROVIDER_SESSION", cause,
-      });
-    }
-    return entries;
-  }
-
-  #chainEntries(entries) {
-    return entries.filter(entry => entry && !entry.isSidechain
-      && ["user", "assistant", "system", "attachment"].includes(entry.type)
-      && typeof entry.uuid === "string" && Object.hasOwn(entry, "parentUuid"));
-  }
-
-  // Desktop-style rewind (Edit): resumeSessionAt an earlier checkpoint drops
-  // everything after it from the resumed view. Only LeileiOS's own SDK records
-  // (entrypoint sdk-ts) may be dropped; any other writer's record is unseen
-  // native history and is never rewound. The JSONL itself is never edited.
-  async #validateLocalRewindTail(sessionId, checkpointId) {
-    const allEntries = await this.#checkpointEntries(sessionId, true);
-    const tailId = this.#chainEntries(allEntries).at(-1)?.uuid;
-    const conflict = () => runtimeError(
-      "Native session has unsynchronized history; restore it before continuing.",
-      { runtimeCode: "PROVIDER_SESSION_CONFLICT" },
-    );
-    if (!tailId) throw conflict();
-    let verified;
-    try { verified = durableCheckpointPrefix(allEntries, tailId); }
-    catch { throw conflict(); }
-    if (!verified.ancestry.has(checkpointId)) throw conflict();
-    // The CLI starts history at the last compact boundary in file order, so a
-    // checkpoint before it cannot be resumed; Desktop's rewind refuses it too.
-    const boundary = allEntries.findLastIndex(entry => entry && !entry.isSidechain
-      && entry.type === "system" && entry.subtype === "compact_boundary");
-    if (boundary > allEntries.findLastIndex(entry => entry && !entry.isSidechain && entry.uuid === checkpointId)) {
-      throw runtimeError("Edit cannot rewind past the latest native compaction.", { runtimeCode: "PROVIDER_SESSION_CONFLICT" });
-    }
-    const byId = new Map(this.#chainEntries(verified.prefix).map(entry => [entry.uuid, entry]));
-    for (let id = tailId; id !== checkpointId; id = byId.get(id).parentUuid) {
-      if (byId.get(id).entrypoint !== "sdk-ts") throw conflict();
-    }
-  }
-
-  async #validateLocalResumeTail(sessionId, checkpointId, userMessageUuid, failedUserMessageUuids) {
-    // An ancestry cache proves presence, not that Desktop has stayed at that
-    // checkpoint. Read again before query so an unseen native turn is not rewound.
-    const allEntries = await this.#checkpointEntries(sessionId, true);
-    const entries = this.#chainEntries(allEntries);
-    const tailId = entries.at(-1)?.uuid;
-    const conflict = () => runtimeError(
-      "Native session has unsynchronized history; restore it before continuing.",
-      { runtimeCode: "PROVIDER_SESSION_CONFLICT" },
-    );
-    if (!tailId) throw conflict();
-    let verified;
-    try { verified = durableCheckpointPrefix(allEntries, tailId); }
-    catch { throw conflict(); }
-    if (!verified.ancestry.has(checkpointId)) throw conflict();
-    const byId = new Map(this.#chainEntries(verified.prefix).map(entry => [entry.uuid, entry]));
-    const suffix = [];
-    for (let id = tailId; id !== checkpointId; id = byId.get(id).parentUuid) suffix.push(byId.get(id));
-    const failedInputs = new Set(failedUserMessageUuids);
-    let sameCanonicalTurn = false;
-    let failedInputOnly = false;
-    const orderedSuffix = suffix.reverse();
-    const approvedInputs = new Set([...failedInputs, ...(userMessageUuid ? [userMessageUuid] : [])]);
-    const interruptedStart = sdkInterruptedTailStart(orderedSuffix, approvedInputs, sessionId)
-      ?? sdkRefusalTailStart(orderedSuffix, approvedInputs, sessionId)
-      ?? sdkAuthenticationFailureTailStart(orderedSuffix, failedInputs, sessionId)
-      ?? sdkFailedReplyTailStart(orderedSuffix, failedInputs, sessionId);
-    // Keep validating any earlier residue. Only the proven closed SDK segment
-    // is superseded by resumeSessionAt; the underlying JSONL is never edited.
-    const unprovenSuffix = interruptedStart === null ? orderedSuffix : orderedSuffix.slice(0, interruptedStart);
-    for (const entry of unprovenSuffix) {
-      const toolResult = entry.type === "user" && Array.isArray(entry.message?.content)
-        && entry.message.content.length > 0
-        && entry.message.content.every(block => block?.type === "tool_result");
-      if (entry.type === "user" && !toolResult) {
-        if (userMessageUuid && entry.uuid === userMessageUuid) {
-          sameCanonicalTurn = true;
-          failedInputOnly = false;
-        } else if (failedInputs.has(entry.uuid)) {
-          sameCanonicalTurn = false;
-          failedInputOnly = true;
-        } else throw conflict();
-      } else if (failedInputOnly && entry.type !== "attachment") {
-        // A failed receipt proves the input, not that generated output is safe to discard.
-        throw conflict();
-      } else if ((entry.type === "assistant" || toolResult) && !sameCanonicalTurn) {
-        throw conflict();
-      }
-    }
-    // A failed/interrupted tail for this exact canonical user UUID is the
-    // existing re-delivery case, not a different Desktop conversation turn.
-  }
-
-  async #requireCheckpoint(
-    sessionId,
-    checkpointId,
-  ) {
-    const id = nonblankString(sessionId);
-    if (
-      this.localCheckpointAncestry
-        .get(id)
-        ?.has(checkpointId)
-    ) {
-      return {
-        prefix: null,
-        ancestry: this.localCheckpointAncestry.get(id),
-        cached: true,
-      };
-    }
-
-    const allEntries =
-      await this.#checkpointEntries(sessionId, true);
-    const verified =
-      durableCheckpointPrefix(allEntries, checkpointId);
-    if (id) {
-      this.localCheckpointAncestry.set(
-        id,
-        verified.ancestry,
-      );
-    }
-    return {
-      ...verified,
-      cached: false,
-    };
-  }
-
-  async #completedCheckpoint(
-    sessionId,
-    required,
-    parentCheckpointId,
-  ) {
-    let allEntries;
-    try {
-      allEntries =
-        await this.#checkpointEntries(sessionId, required);
-    } catch (cause) {
-      if (required) throw cause;
-      return null;
-    }
-    const entries = this.#chainEntries(allEntries);
-    const id = entries.at(-1)?.uuid ?? null;
-    if (required && (!id || id === parentCheckpointId)) {
-      throw runtimeError(
-        "Claude turn has no new persisted provider checkpoint.",
-        {
-          runtimeCode: "NO_PROVIDER_SESSION",
-          providerSessionId: sessionId,
-        },
-      );
-    }
-    if (id) {
-      try {
-        const verified =
-          durableCheckpointPrefix(allEntries, id);
-        this.localCheckpointAncestry.set(
-          sessionId,
-          verified.ancestry,
-        );
-      } catch (cause) {
-        this.localCheckpointAncestry.delete(sessionId);
-        if (required) throw cause;
-      }
-    }
-    return id;
-  }
-
-  async #requireSession(sessionId, checkpointId = null) {
-    const id = nonblankString(sessionId);
-    if (!id) {
-      throw runtimeError(
-        "Claude Agent SDK parent session id is required.",
-        { runtimeCode: "NO_PROVIDER_SESSION" },
-      );
-    }
-
-    const getSessionMessages = await this.#resolveSessionMessages();
-    let messages;
-    try {
-      messages = await getSessionMessages(id, {
-        dir: this.cwd,
-        limit: 1,
-      });
-    } catch (cause) {
-      throw runtimeError(
-        `Failed to inspect Claude Agent SDK parent session: ${cause instanceof Error ? cause.message : String(cause)}`,
-        { runtimeCode: "RUNTIME_UNAVAILABLE", cause },
-      );
-    }
-
-    if (!Array.isArray(messages) || messages.length === 0) {
-      throw runtimeError(
-        "Claude Agent SDK parent session has no complete durable transcript.",
-        {
-          runtimeCode: "NO_PROVIDER_SESSION",
-          parentSessionId: id,
-        },
-      );
-    }
-    return { localAvailable: true, status: null };
-  }
-
-  // Without a durable store a parent is never "portable": these are the values the
-  // store-less path always produced, kept byte for byte for the observability field.
-  async #prepareSessionForTurn(sessionId) {
-    await this.#requireSession(nonblankString(sessionId));
-    return {
-      canComplete: false,
-      parentLocalAvailable: true,
-      parentStatusBefore: null,
-      backfillStatus: "unavailable",
-      backfillFailureReason: "Durable SessionStore backfill helpers are unavailable.",
-      checkpointRecovered: false,
-      recoveryCheckpointIds: undefined,
-    };
-  }
-
-  async #completePortability() {
-    return {
-      statusAfter: null,
-      statusFailureReason: null,
-    };
-  }
-
-
   async #resolveListSessions() {
     if (this.listSessionsImpl) return this.listSessionsImpl;
     try {
@@ -730,7 +488,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
     }
 
     if (parentProviderCheckpointId !== null) {
-      await this.#requireCheckpoint(parentProviderSessionId, parentProviderCheckpointId);
+      await this.#checkpoints.requireCheckpoint(parentProviderSessionId, parentProviderCheckpointId);
     }
     let portability = {
       canComplete: true,
@@ -741,7 +499,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
     };
     if (mode !== "new") {
       try {
-        portability = await this.#prepareSessionForTurn(
+        portability = await this.#checkpoints.prepareSessionForTurn(
           parentProviderSessionId,
           mode,
           parentProviderCheckpointId,
@@ -925,7 +683,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
       }
     } catch (cause) {
       const completionState =
-        await this.#completePortability(
+        await this.#checkpoints.completePortability(
           providerSessionId,
           false,
           mirrorFailureReason,
@@ -971,7 +729,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
 
     if (this.abortRequested || terminalFailure) {
       const completionState =
-        await this.#completePortability(
+        await this.#checkpoints.completePortability(
           providerSessionId,
           false,
           mirrorFailureReason,
@@ -1023,9 +781,9 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
     if (requireProviderCheckpoint && mirrorFailureReason) {
       throw runtimeError("Compact checkpoint transcript mirror failed.", {runtimeCode: "RUNTIME_UNAVAILABLE"});
     }
-    const providerCheckpointId = mirrorFailureReason ? null : await this.#completedCheckpoint(providerSessionId, requireProviderCheckpoint, parentProviderCheckpointId);
+    const providerCheckpointId = mirrorFailureReason ? null : await this.#checkpoints.completedCheckpoint(providerSessionId, requireProviderCheckpoint, parentProviderCheckpointId);
     const completionState =
-      await this.#completePortability(
+      await this.#checkpoints.completePortability(
         providerSessionId,
         portability.canComplete,
         mirrorFailureReason,
