@@ -1,11 +1,9 @@
 import { sql } from "drizzle-orm";
 import {
-  bigserial,
   boolean,
   check,
   index,
   integer,
-  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -26,68 +24,6 @@ export type NativeLiveProviderSessionCleanupStatus =
   | "reserved"
   | "completed"
   | "failed";
-
-export const nativeLiveProviderSessionEntries = pgTable(
-  "native_live_provider_session_entries",
-  {
-    id: bigserial("id", { mode: "number" }).primaryKey(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, {
-        onDelete: "cascade",
-        onUpdate: "cascade",
-      }),
-    providerSessionId: text("provider_session_id").notNull(),
-    subpath: text("subpath").default("").notNull(),
-    appendBatchId: uuid("append_batch_id").notNull(),
-    appendOrdinal: integer("append_ordinal").notNull(),
-    entry: jsonb("entry").$type<Record<string, unknown>>().notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .defaultNow()
-      .notNull(),
-  },
-  (table) => [
-    index("native_live_provider_session_entries_load_idx").on(
-      table.userId,
-      table.providerSessionId,
-      table.subpath,
-      table.id,
-    ),
-    index("native_live_provider_session_entries_sessions_idx").on(
-      table.userId,
-      table.subpath,
-      table.createdAt.desc(),
-      table.providerSessionId,
-    ),
-    uniqueIndex("native_live_provider_session_entries_batch_ordinal_uidx").on(
-      table.userId,
-      table.providerSessionId,
-      table.subpath,
-      table.appendBatchId,
-      table.appendOrdinal,
-    ),
-    check(
-      "native_live_provider_session_entries_session_not_blank",
-      sql`char_length(btrim(${table.providerSessionId})) > 0`,
-    ),
-    check(
-      "native_live_provider_session_entries_session_length",
-      sql`char_length(${table.providerSessionId}) <= 256`,
-    ),
-    check(
-      "native_live_provider_session_entries_subpath_length",
-      sql`char_length(${table.subpath}) <= 2000`,
-    ),
-    check(
-      "native_live_provider_session_entries_append_ordinal_nonnegative",
-      sql`${table.appendOrdinal} >= 0`,
-    ),
-    check(
-      "native_live_provider_session_entries_entry_object",
-      sql`jsonb_typeof(${table.entry}) = 'object'`,
-    ),
-  ],
-);
 
 export const nativeLiveProviderSessionStoreStatus = pgTable(
   "native_live_provider_session_store_status",

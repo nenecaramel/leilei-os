@@ -820,6 +820,13 @@
       "when": 1795876169336,
       "tag": "0116_drop_empty_import_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1795935117553,
+      "tag": "0117_drop_legacy_import_columns",
+      "breakpoints": true
     }
   ]
 }

@@ -23,16 +23,13 @@ only the preservation marker is still written;
 ordinary session transcripts and new canonical messages are untouched.
 
 The Mac bridge no longer has an optional remote SessionStore at all (removed
-2026-11-29; it was never configured in production), and the full-history restore that used the stored
-snapshots is removed. **The rows are still read:** the thinking shown for
-earlier imported messages comes from `native_live_provider_session_entries`
-(`native-live-native-history-thinking.ts`). Deleting rows would hide it, and
-still needs the audited allowlist above.
-
-Run scripts/db/native-history-assets-audit.sql read-only to obtain exact
-identity and dependency facts. The SQL shows checkpoint and bootstrap
-references, which must not be confused with proof that the old JSONB
-replica is needed; distinguish native Session identity from copy bytes.
+2026-11-29; it was never configured in production), and the full-history
+restore that used the stored snapshots is removed. The stored replica is gone
+too: `native_live_provider_session_entries` was empty, its last reader (the
+imported-history thinking adapter) was removed, and migration 0117 dropped it
+together with the legacy import columns on `conversations` and
+`conversation_messages` (2026-11-29). The audit and reclaim SQL scripts for
+that replica were removed with it.
 
 The existing scripts/db/backup_postgres.sh creates encrypted full
 PostgreSQL dumps; scripts/db/restore_verify_postgres.sh verifies the
@@ -42,12 +39,6 @@ table inventory, migration ledger and user mapping against PostgreSQL 18.
 The duplicate positional/--dbname psql arguments discovered during that
 restore are fixed here with regression coverage. Do not place credentials,
 private manifests or backup material in Git.
-
-scripts/db/native-history-assets-reclaim.sql refuses execution until
-a per-session allowlist from the owner's audit is vetted. Do not
-autogenerate a delete from totals or current continuation mode alone.
-When root replica records are removed, keep preserve_external_session
-and change any false 'complete' status to 'incomplete' atomically.
 
 SQL DELETE normally frees reusable database pages, not guaranteed
 immediate ext4 disk reduction; VACUUM FULL requires separate approval.

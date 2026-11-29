@@ -19,8 +19,7 @@ import {
   users,
 } from "./users.js";
 
-export type ConversationProvider = "chatgpt" | "claude";
-export type ConversationOrigin = "legacy_import" | "native_live";
+export type ConversationOrigin = "native_live";
 export type ConversationLifecycleStatus = "active" | "archived" | "deleted";
 export type ConversationMessageStatus = "pending" | "streaming" | "completed" | "error";
 export type ConversationRuntimeProvider = "claude_code";
@@ -51,7 +50,7 @@ export const conversations = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "restrict", onUpdate: "cascade" }),
-    origin: varchar("origin", { length: 32 }).$type<ConversationOrigin>().default("legacy_import").notNull(),
+    origin: varchar("origin", { length: 32 }).$type<ConversationOrigin>().default("native_live").notNull(),
     title: text("title"),
     lifecycleStatus: varchar("lifecycle_status", { length: 32 })
       .$type<ConversationLifecycleStatus>()
@@ -68,7 +67,7 @@ export const conversations = pgTable(
   (table) => [
     unique("conversations_id_user_unique").on(table.id, table.userId),
     index("conversations_user_origin_updated_idx").on(table.userId, table.origin, table.updatedAt.desc(), table.id.desc()),
-    check("conversations_origin_allowed", sql`${table.origin} IN ('legacy_import', 'native_live')`),
+    check("conversations_origin_allowed", sql`${table.origin} = 'native_live'`),
     check("conversations_lifecycle_status_allowed", sql`${table.lifecycleStatus} IN ('active', 'archived', 'deleted')`),
     check("conversations_provider_metadata_object", sql`jsonb_typeof(${table.providerMetadata}) = 'object'`),
     check("conversations_lifecycle_exclusive", sql`NOT (${table.archivedAt} IS NOT NULL AND ${table.deletedAt} IS NOT NULL)`),

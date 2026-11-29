@@ -53,6 +53,10 @@ async function assertRetired(sql: ReturnType<typeof postgres>) {
   assert.equal(artifacts[0].count, 0, "dedicated indexes are removed with the table");
 }
 
+const DROPPED_LATER = ["first_seen_import_id", "last_seen_import_id", "provider", "source_conversation_id",
+  "source_created_at", "source_updated_at", "current_leaf_source_node_id", "source_fingerprint", "source_node_id",
+  "source_message_id", "parent_source_node_id"];
+
 // Pass the earlier snapshot to ignore tables that later migrations add.
 async function snapshot(sql: ReturnType<typeof postgres>, only?: Record<string, unknown>) {
   const tables = (await sql`select tablename from pg_tables where schemaname = 'public'
@@ -60,8 +64,8 @@ async function snapshot(sql: ReturnType<typeof postgres>, only?: Record<string, 
     .filter(({ tablename }) => !only || tablename in only);
   const result: Record<string, unknown> = {};
   for (const { tablename } of tables) {
-    // 0116 drops these two always-empty columns; every other value must stay identical.
-    const rows = await sql.unsafe(`select (to_jsonb(t) - 'first_seen_import_id' - 'last_seen_import_id')::text as row
+    // 0116 and 0117 drop these always-empty columns; every other value must stay identical.
+    const rows = await sql.unsafe(`select (to_jsonb(t) - ${DROPPED_LATER.map(column => `'${column}'`).join(" - ")})::text as row
       from public."${tablename}" t order by 1`);
     result[tablename] = rows.map(row => row.row);
   }
