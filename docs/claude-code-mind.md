@@ -34,7 +34,7 @@ the second only within 0.02 of the first) gave 27 useful / 14 irrelevant picks
 against the server's 30 / 63, in about 16 ms instead of about 1.6 s.
 
 For each prompt the Hook first asks the Mac daemon over the private socket
-(`POST /recall`, at most 1.2 s; the Hook sends its wait as `x-leilei-budget-ms`
+(`POST /recall`, at most 2 s, always leaving 1.2 s for the path below; the Hook sends its wait as `x-leilei-budget-ms`
 and the daemon gives up 50 ms earlier, scoring included). The daemon scores its copy
 of the library, picks with that rule and forwards the Hook's own request to
 `/internal/mind/recall` over its own keep-alive connection, adding `semantic_snapshot_version` and the chosen
@@ -57,7 +57,14 @@ TLS handshake (about 0.7-1 s from this Mac, against about 0.2 s reused; measured
 is loaded (the handshake overlaps the download) and when it takes an iPhone message
 (it overlaps Claude Code starting). Then it sends an unauthenticated `GET /health`
 every 12 s, and stops once 30 minutes pass with neither. A Desktop prompt after a
-longer pause still pays one handshake and may take the old path.
+longer pause still pays one handshake. The wait was 1.2 s until 2026-12-11: from
+12-04, 60 of 288 prompts fell back, 55 of them at that limit and 38 after such a
+pause, while a cold request took 1.1-1.8 s.
+
+At Stop the Hook sends its receipt through the same connection (`POST /confirm` on
+the socket, at most 1.2 s). If the daemon is missing, older, slow or cannot reach the
+server, it confirms directly as before (at most 2 s). Confirming is idempotent, and
+the whole Hook still ends within 3.8 s.
 
 ```sh
 node ~/.claude/leileios-mind/toggle.mjs status
@@ -122,7 +129,7 @@ This switch only pauses the **installed automatic Mind Hook**. LeileiOS MCP tool
 ## Recall and confirmation guarantees
 
 - `UserPromptSubmit` retrieves independent relevant context. Only memory presence **proven on the current transcript branch** and successful write receipts on that chain are excluded. Rewind may retrieve memories again; compact/clear/fork create a fresh epoch. Missing or ambiguous transcript evidence fails open instead of suppressing recall.
-- Hook host timeout is 5 s. The process limits itself to 3.8 s; local recall has up to 1.2 s, then the server recall has up to 2.5 s of what remains. Optional semantic scoring falls back to the lexical result if late/unavailable. A failed Hook exits without blocking the prompt or invoking backend recall.
+- Hook host timeout is 5 s. The process limits itself to 3.8 s; local recall has up to 2 s, then the server recall has up to 2.5 s of what remains. Optional semantic scoring falls back to the lexical result if late/unavailable. A failed Hook exits without blocking the prompt or invoking backend recall.
 - Nonempty current recall results use signed receipts and do not create a receipt database row on read. After successful stdout delivery, a pending local receipt may be **weakly acknowledged** on `Stop`; repeated confirmation is idempotent. `StopFailure` clears pending. This is **not** proof of completed generation or actual memory use. Interruption or a missing Stop may lose accounting, and some interrupted responses may be counted.
 - The local state is private under `~/.claude/leileios-mind/state/`; it holds IDs/epochs/receipt metadata, not prompts or memory plaintext. `PostToolUse` recognizes successful matching `mcp__<namespace>__write_memory` receipts.
 

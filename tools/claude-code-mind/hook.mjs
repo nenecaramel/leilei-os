@@ -11,8 +11,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SEEN = 20000;
 export const HOOK_DEADLINE_MS = 3800;
 const DELIVERY_RESERVE_MS = 400;
-// The Mac answers in a few hundred milliseconds; past this the old path still has time.
-const LOCAL_RECALL_CAP_MS = 1200;
+// The Mac usually answers in under half a second, but after a long pause it must
+// reconnect first (1.1-1.8 s measured). Past this the old path still has 1.2 s.
+const LOCAL_RECALL_CAP_MS = 2000;
+// Stop: the daemon's open connection first, then a direct request that may need a new one.
+const LOCAL_CONFIRM_CAP_MS = 1200;
+const DIRECT_CONFIRM_CAP_MS = 2000;
 const SIGNED_TOKEN = /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
 const validSignedToken = token => typeof token === "string" && token.length >= 80 && token.length <= 4096 && SIGNED_TOKEN.test(token);
 const root = () => process.env.LEILEI_MIND_HOME || join(homedir(), ".claude", "leileios-mind");
@@ -534,13 +538,12 @@ async function readResponse(response, maxBytes) {
 
 const localSocket = config => config.semantic_socket || join(homedir(), ".leileios", "claude-code-mind", "semantic.sock");
 
-// The Mac chooses from its copy of the library; the server checks that copy is
-// current, renders the context and signs the receipt. Any failure returns null.
-async function localRecall(config, body, timeoutMs) {
+// One request to the Mac daemon. Null when it is off, missing, slow or declines.
+async function askDaemon(config, path, body, timeoutMs) {
   if (timeoutMs <= 0 || !await isMindLocalRecallOn()) return null;
   try {
-    const data = await new Promise((resolve, reject) => {
-      const request = httpRequest({socketPath: localSocket(config), path: "/recall", method: "POST",
+    return await new Promise((resolve, reject) => {
+      const request = httpRequest({socketPath: localSocket(config), path, method: "POST",
         signal: AbortSignal.timeout(timeoutMs),
         // The daemon gives up a little earlier, so a late answer is never wasted work.
         headers: {"content-type": "application/json", "x-leilei-budget-ms": String(Math.floor(timeoutMs))}}, response => {
@@ -548,7 +551,7 @@ async function localRecall(config, body, timeoutMs) {
         response.on("data", chunk => { size += chunk.length; if (size > 4 * 1024 * 1024) request.destroy(new Error("Oversized local response.")); else chunks.push(chunk); });
         response.on("end", () => {
           try {
-            if (response.statusCode !== 200) throw new Error("Local recall unavailable.");
+            if (response.statusCode !== 200) throw new Error("Daemon unavailable.");
             resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")).data);
           } catch (error) { reject(error); }
         });
@@ -557,8 +560,32 @@ async function localRecall(config, body, timeoutMs) {
       request.on("error", reject);
       request.end(JSON.stringify(body));
     });
-    return checkRecallData(body, data);
   } catch { return null; }
+}
+
+// The Mac chooses from its copy of the library; the server checks that copy is
+// current, renders the context and signs the receipt. Any failure returns null.
+async function localRecall(config, body, timeoutMs) {
+  try {
+    const data = await askDaemon(config, "/recall", body, timeoutMs);
+    return data ? checkRecallData(body, data) : null;
+  } catch { return null; }
+}
+
+// True once the server has recorded the receipt. Confirming is idempotent, so a
+// request the daemon sent but could not finish is safe to repeat directly.
+async function confirmReceipt(config, body, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  const recorded = data => data?.recall_id === body.recall_id && ["confirmed", "replayed"].includes(data?.outcome);
+  if (recorded(await askDaemon(config, "/confirm", body, Math.min(LOCAL_CONFIRM_CAP_MS, timeoutMs - LOCAL_CONFIRM_CAP_MS)))) return true;
+  const response = await fetch(`${config.url}/internal/mind/recall/confirm`, {
+    method: "POST", redirect: "error", signal: AbortSignal.timeout(Math.max(1, Math.min(DIRECT_CONFIRM_CAP_MS, deadline - Date.now()))),
+    headers: {authorization: `Bearer ${config.token}`, "content-type": "application/json"},
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) { await response.body?.cancel(); return false; }
+  const result = await readResponse(response, 2000);
+  return result.success === true && recorded(result.data);
 }
 
 async function semanticScores(config, query, candidates) {
@@ -596,31 +623,22 @@ async function acknowledgeStop(config, sessionId, invocationStarted) {
       fence = {epoch: state.epoch, active_turn: state.active_turn, context_epoch: state.context_epoch};
       pending = structuredClone(pending); reason = null;
       // Dispatch after the locked consistency check, but never await HTTP here.
-      request = fetch(`${config.url}/internal/mind/recall/confirm`, {
-        method: "POST", redirect: "error", signal: AbortSignal.timeout(Math.min(1200, remaining)),
-        headers: {authorization: `Bearer ${config.token}`, "content-type": "application/json"},
-        body: JSON.stringify({recall_id: pending.recall_id,
-          ...(pending.recall_token ? {recall_token: pending.recall_token} : {}),
-          context_sha256: pending.context_sha256, caller: "claude_code"}),
-      });
+      request = confirmReceipt(config, {recall_id: pending.recall_id,
+        ...(pending.recall_token ? {recall_token: pending.recall_token} : {}),
+        context_sha256: pending.context_sha256, caller: "claude_code"}, remaining);
       request.catch(() => undefined);
     });
     if (request) {
-      const response = await request;
-      if (!response.ok) { reason = "confirm_http"; await response.body?.cancel(); }
-      else {
-        const result = await readResponse(response, 2000);
-        if (result.success !== true || result.data?.recall_id !== pending.recall_id || !["confirmed", "replayed"].includes(result.data?.outcome)) reason = "confirm_http";
-        else await withState(config, sessionId, async (state, save) => {
-          if (state.epoch !== fence.epoch || state.context_epoch !== fence.context_epoch || state.active_turn !== fence.active_turn) {
-            reason = "turn_mismatch"; return;
-          }
-          // Never overwrite a newer turn or clear its newly generated receipt.
-          if (state.pending_recalls.some(p => p.recall_id === pending.recall_id && p.context_sha256 === pending.context_sha256)) {
-            state.pending_recalls = state.pending_recalls.filter(p => p.recall_id !== pending.recall_id); await save(state);
-          }
-        });
-      }
+      if (!await request) reason = "confirm_http";
+      else await withState(config, sessionId, async (state, save) => {
+        if (state.epoch !== fence.epoch || state.context_epoch !== fence.context_epoch || state.active_turn !== fence.active_turn) {
+          reason = "turn_mismatch"; return;
+        }
+        // Never overwrite a newer turn or clear its newly generated receipt.
+        if (state.pending_recalls.some(p => p.recall_id === pending.recall_id && p.context_sha256 === pending.context_sha256)) {
+          state.pending_recalls = state.pending_recalls.filter(p => p.recall_id !== pending.recall_id); await save(state);
+        }
+      });
     }
   } catch { reason = "confirm_http"; }
   await recordDiagnostic(config, "Stop", reason);

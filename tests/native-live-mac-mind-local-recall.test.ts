@@ -251,3 +251,55 @@ test("an incoming message warms the recall connection; an empty poll does not", 
   assert.deepEqual(warmed, ["warm"]);
   assert.equal(relay.calls, 2);
 });
+
+const receipt = {recall_id: A, recall_token: `v1.${"a".repeat(80)}.${"A".repeat(43)}`, context_sha256: "c".repeat(64), caller: "claude_code" as const};
+
+test("confirm forwards the Hook's receipt over the recall connection and returns only a matching answer", async t => {
+  const sent: Array<{url: string; method?: string; auth: string | null; body: unknown}> = [];
+  let answer: () => Promise<Response> = async () => Response.json({success: true, data: {recall_id: A, outcome: "confirmed"}});
+  const fetchImpl: typeof fetch = async (url, init) => {
+    sent.push({url: String(url), method: init?.method, auth: new Headers(init?.headers).get("authorization"), body: JSON.parse(String(init?.body))});
+    return answer();
+  };
+  const scorer = {score: async () => new Map<string, number>()};
+  const library = new NativeLiveMacMindLibrary({baseUrl: "http://relay.invalid", token: "relay-token", scorer, fetch: fetchImpl});
+  t.after(() => library.close());
+  const local = new NativeLiveMacMindLocalRecall({library, scorer, baseUrl: "http://relay.invalid", token: "relay-token", fetch: fetchImpl});
+  assert.deepEqual(await local.confirm(receipt), {recall_id: A, outcome: "confirmed"});
+  assert.deepEqual(sent, [{url: "http://relay.invalid/internal/mind/recall/confirm", method: "POST", auth: "Bearer relay-token", body: receipt}]);
+  for (const bad of [
+    async () => Response.json({success: false}, {status: 503}),
+    async () => Response.json({success: true, data: {recall_id: B, outcome: "confirmed"}}),
+    async () => Response.json({success: true, data: {recall_id: A, outcome: "unknown"}}),
+    async () => { throw new TypeError("fetch failed"); },
+  ]) { answer = bad; assert.equal(await local.confirm(receipt), null); }
+  answer = () => new Promise<Response>(() => undefined);
+  const started = Date.now();
+  assert.equal(await local.confirm(receipt, {timeoutMs: 100}), null);
+  assert.ok(Date.now() - started < 1000, "bounded even if fetch ignores abort");
+});
+
+test("/confirm on the private socket answers with the server data, 503 or 400", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "mind-local-"));
+  t.after(() => rm(directory, {recursive: true, force: true}));
+  const socketPath = join(directory, "semantic.sock");
+  const seen: unknown[] = [];
+  let answer: Record<string, unknown> | null = {recall_id: A, outcome: "confirmed"};
+  const close = await startMindRecallSemanticServer({score: async () => new Map()}, socketPath, {
+    recall: async () => null,
+    confirm: async (body, limits) => { seen.push([body, limits?.timeoutMs]); return answer; },
+  });
+  t.after(close);
+  const post = (body: unknown) => new Promise<{status?: number; body: string}>((resolve, reject) => {
+    const request = httpRequest({socketPath, path: "/confirm", method: "POST", headers: {"x-leilei-budget-ms": "1000"}}, response => {
+      let text = ""; response.on("data", chunk => { text += chunk; });
+      response.on("end", () => resolve({status: response.statusCode, body: text}));
+    });
+    request.on("error", reject); request.end(JSON.stringify(body));
+  });
+  assert.deepEqual(await post(receipt), {status: 200, body: JSON.stringify({data: answer})});
+  answer = null;
+  assert.equal((await post(receipt)).status, 503);
+  assert.equal((await post({...receipt, extra: 1})).status, 400);
+  assert.deepEqual(seen, [[receipt, 950], [receipt, 950]]);
+});
