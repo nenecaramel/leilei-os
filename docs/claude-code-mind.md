@@ -33,6 +33,12 @@ logged (E5 score at least 0.8 and 0.04 above the prompt's own median, at most tw
 the second only within 0.02 of the first) gave 27 useful / 14 irrelevant picks
 against the server's 30 / 63, in about 16 ms instead of about 1.6 s.
 
+On 2026-12-11 the owner lowered the margin from 0.04 to **0.035** to recall more
+often. On the same marks (197 prompts) it picked 37 useful / 24 irrelevant plus 11
+never marked, for 53 prompts instead of 32. At 0.03 the extra picks were mostly
+irrelevant (45 / 48, 35 unmarked). Those marks no longer exist, so another value
+needs a new review.
+
 For each prompt the Hook first asks the Mac daemon over the private socket
 (`POST /recall`, at most 1.2 s; the Hook sends its wait as `x-leilei-budget-ms`
 and the daemon gives up 50 ms earlier, scoring included). The daemon scores its copy

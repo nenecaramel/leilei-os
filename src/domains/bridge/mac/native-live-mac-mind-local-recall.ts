@@ -26,8 +26,7 @@ const answerSchema = z.object({
 });
 
 /**
- * Recall chosen on the Mac with the rule the owner picked in the 2026-11-28 blind
- * review (the trial rule: 0.8 floor, 0.04 above the prompt's median, at most two).
+ * Recall chosen on the Mac with the owner's rule (native-live-mac-mind-choice.ts).
  * The server still renders the context and signs the receipt, and it honors the
  * choice only when the library version matches its current records, so a deleted,
  * edited or hidden memory can never be delivered from a stale copy. Any doubt

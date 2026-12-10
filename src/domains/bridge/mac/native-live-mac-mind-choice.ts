@@ -1,14 +1,14 @@
 /**
- * The rule the Mac uses to choose memories for a prompt, picked by the owner in
- * the 2026-11-28 blind review: E5 score at least 0.8 and 0.04 above the prompt's
+ * The rule the Mac uses to choose memories for a prompt, picked by the owner from
+ * the 2026-11-28 blind review: E5 score at least 0.8 and 0.035 above the prompt's
  * own median (when there are at least 8 candidates), ranked by 0.65 semantic +
  * 0.35 lexical, at most two, the second only within 0.02 of the first.
- * Moved unchanged from the retired comparison trial.
+ * The margin was 0.04 until 2026-12-11; she lowered it to recall more often.
  */
 export type MindScoreRow = {id: string; sem: number; lex: number};
 type Row = MindScoreRow;
 
-export const MIND_RECALL_POLICY = {semanticFloor: 0.8, medianMargin: 0.04, semanticWeight: 0.65, secondWithin: 0.02, limit: 2} as const;
+export const MIND_RECALL_POLICY = {semanticFloor: 0.8, medianMargin: 0.035, semanticWeight: 0.65, secondWithin: 0.02, limit: 2} as const;
 
 function combined(row: Row): number {
   return MIND_RECALL_POLICY.semanticWeight * row.sem + (1 - MIND_RECALL_POLICY.semanticWeight) * row.lex;

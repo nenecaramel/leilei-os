@@ -14,4 +14,6 @@ test("choice: nothing below the floor, a second only when close to the first", (
   const crowd = Array.from({length: 9}, (_, i) => row(`crowd-${i}`, 0.87));
   assert.deepEqual(chooseMindRecall([...crowd, row(A, 0.89)]), [], "nothing stands out");
   assert.deepEqual(chooseMindRecall([...crowd, row(A, 0.93)]), [A]);
+  assert.deepEqual(chooseMindRecall([...crowd, row(A, 0.904)]), [], "0.034 above the middle is not enough");
+  assert.deepEqual(chooseMindRecall([...crowd, row(A, 0.906)]), [A], "0.036 above the middle is");
 });
