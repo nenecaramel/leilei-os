@@ -3,7 +3,9 @@ import { mkdir, chmod, lstat, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { z } from "zod";
-import { mindLocalRecallInputSchema, type MindLocalRecallInput } from "./native-live-mac-mind-local-recall.js";
+import {
+  mindLocalConfirmInputSchema, mindLocalRecallInputSchema, type MindLocalConfirmInput, type MindLocalRecallInput,
+} from "./native-live-mac-mind-local-recall.js";
 import type { BreathSemanticScorer } from "../../runtime/breath/breath-semantic-recall.js";
 
 export function defaultMindRecallSocket() {
@@ -37,7 +39,10 @@ export function localRecallBudget(header: string | string[] | undefined): number
 export async function startMindRecallSemanticServer(
   scorer: BreathSemanticScorer,
   socketPath = defaultMindRecallSocket(),
-  localRecall?: {recall(input: MindLocalRecallInput, limits?: {timeoutMs?: number}): Promise<Record<string, unknown> | null>},
+  localRecall?: {
+    recall(input: MindLocalRecallInput, limits?: {timeoutMs?: number}): Promise<Record<string, unknown> | null>;
+    confirm?(input: MindLocalConfirmInput, limits?: {timeoutMs?: number}): Promise<Record<string, unknown> | null>;
+  },
 ) {
   await mkdir(dirname(socketPath), {recursive: true, mode: 0o700});
   await chmod(dirname(socketPath), 0o700);
@@ -51,12 +56,22 @@ export async function startMindRecallSemanticServer(
   }
   let busy = false;
   const server = createServer(async (request, response) => {
-    if (localRecall && request.method === "POST" && request.url === "/recall") {
-      // Its own path: the scorer's busy flag only guards the legacy /score route.
-      let input: MindLocalRecallInput;
-      try { input = mindLocalRecallInputSchema.parse(await readJson(request, 1024 * 1024)); }
-      catch { if (!response.destroyed) response.writeHead(400).end(); return; }
-      const data = await localRecall.recall(input, {timeoutMs: localRecallBudget(request.headers["x-leilei-budget-ms"])}).catch(() => null);
+    const confirming = request.url === "/confirm" && localRecall?.confirm !== undefined;
+    if (localRecall && request.method === "POST" && (request.url === "/recall" || confirming)) {
+      // Their own path: the scorer's busy flag only guards the legacy /score route.
+      const limits = {timeoutMs: localRecallBudget(request.headers["x-leilei-budget-ms"])};
+      let answer: () => Promise<Record<string, unknown> | null>;
+      try {
+        const body = await readJson(request, 1024 * 1024);
+        if (confirming) {
+          const input = mindLocalConfirmInputSchema.parse(body);
+          answer = () => localRecall.confirm!(input, limits);
+        } else {
+          const input = mindLocalRecallInputSchema.parse(body);
+          answer = () => localRecall.recall(input, limits);
+        }
+      } catch { if (!response.destroyed) response.writeHead(400).end(); return; }
+      const data = await answer().catch(() => null);
       if (response.destroyed) return;
       if (!data) { response.writeHead(503).end(); return; }
       response.setHeader("Content-Type", "application/json");

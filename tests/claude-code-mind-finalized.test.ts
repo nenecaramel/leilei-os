@@ -156,7 +156,7 @@ test("Stop HTTP timeout exits successfully and emits no stdout or stderr",async 
     let stdout="",stderr="";c.stdout.on("data",b=>stdout+=b);c.stderr.on("data",b=>stderr+=b);
     c.on("close",status=>done({status,stdout,stderr}));c.stdin.end(JSON.stringify({hook_event_name:"Stop",session_id:"s"}));
   });
-  assert.equal(result.status,0);assert.equal(result.stdout,"");assert.equal(result.stderr,"");assert.ok(Date.now()-start<2000);
+  assert.equal(result.status,0);assert.equal(result.stdout,"");assert.equal(result.stderr,"");assert.ok(Date.now()-start<3800);
 });
 
 test("failed stdout records neither pending nor injected history",async t=>{
@@ -220,4 +220,10 @@ test("a full diagnostics file rotates once instead of silently stopping",async t
   const fresh=(await readFile(path,"utf8")).trim().split("\n");
   assert.equal(fresh.length,1);assert.equal(JSON.parse(fresh[0]).reason,"no_pending");
   assert.equal((await stat(path)).mode&0o077,0);assert.equal((await stat(old)).mode&0o077,0);
+});
+
+test("a direct Stop confirmation survives a cold 1.5 s connection",async t=>{
+  const f=await fixture(t);await f.submit();f.holdConfirm();const stopping=f.stop();await f.enteredConfirm;
+  await new Promise(r=>setTimeout(r,1500));f.releaseConfirm();await stopping;
+  assert.deepEqual((await f.state()).pending_recalls,[]);assert.equal(f.calls.filter(c=>c.path.endsWith("/confirm")).length,1);
 });

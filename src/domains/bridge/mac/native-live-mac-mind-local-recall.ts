@@ -16,6 +16,20 @@ export const mindLocalRecallInputSchema = z.object({
 }).strict();
 export type MindLocalRecallInput = z.infer<typeof mindLocalRecallInputSchema>;
 
+/** The Hook's Stop receipt, forwarded unchanged. */
+export const mindLocalConfirmInputSchema = z.object({
+  recall_id: uuid,
+  recall_token: z.string().min(80).max(4096).optional(),
+  context_sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  caller: z.literal("claude_code"),
+}).strict();
+export type MindLocalConfirmInput = z.infer<typeof mindLocalConfirmInputSchema>;
+
+const confirmedSchema = z.object({
+  success: z.literal(true),
+  data: z.looseObject({recall_id: uuid, outcome: z.enum(["confirmed", "replayed"])}),
+});
+
 const answerSchema = z.object({
   success: z.literal(true),
   data: z.looseObject({
@@ -88,6 +102,28 @@ export class NativeLiveMacMindLocalRecall {
         return null;
       }
       return parsed.data.data;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Records a delivered recall over the connection the prompt already opened, so
+   * Stop does not pay a new handshake. Null means the Hook confirms directly.
+   */
+  async confirm(input: MindLocalConfirmInput, limits: {timeoutMs?: number} = {}): Promise<Record<string, unknown> | null> {
+    const timeoutMs = limits.timeoutMs ?? 1500;
+    if (timeoutMs <= 0) return null;
+    const signal = AbortSignal.any([this.options.library.signal, AbortSignal.timeout(timeoutMs)]);
+    try {
+      const response = await untilAborted(signal, (this.options.fetch ?? fetch)(`${this.options.baseUrl}/internal/mind/recall/confirm`, {
+        method: "POST", redirect: "error", signal,
+        headers: {authorization: `Bearer ${this.options.token}`, "content-type": "application/json"},
+        body: JSON.stringify(input),
+      }));
+      if (!response.ok) { await response.body?.cancel(); return null; }
+      const parsed = confirmedSchema.safeParse(await untilAborted(signal, response.json() as Promise<unknown>));
+      return parsed.success && parsed.data.data.recall_id === input.recall_id ? parsed.data.data : null;
     } catch {
       return null;
     }

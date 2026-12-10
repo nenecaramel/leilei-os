@@ -497,3 +497,57 @@ test("a hung local recall is bounded and the old path still delivers within the 
   assert.equal(f.calls.length, 1);
   assert.ok(Date.now() - started < 3800);
 });
+
+test("a local recall that needs a new connection (1.5 s) is still delivered instead of the old path", async t => {
+  const f = await fixture(t);
+  const socket = join(f.home, "slow.sock");
+  const server = createServer((req, res) => {
+    req.resume();
+    setTimeout(() => { if (!res.destroyed) res.end(JSON.stringify({data: signedData()})); }, 1500);
+  });
+  await new Promise<void>(done => server.listen(socket, () => done()));
+  t.after(() => new Promise<void>(done => { server.closeAllConnections(); server.close(() => done()); }));
+  f.config.semantic_socket = socket;
+  await writeFile(join(f.home, "mind.env"), envContent(f.config), {mode: 0o600});
+  const result = await childHook(f.home, prompt());
+  assert.equal(result.status, 0); assert.equal(result.stdout, `${CONTEXT}\n`);
+  assert.equal(f.calls.length, 0, "the server is not asked directly");
+  assert.ok(result.duration < 3800);
+});
+
+test("Stop confirms through the daemon's open connection, and directly whenever the daemon cannot", async t => {
+  const confirmed = {recall_id: RECALL_ID, outcome: "confirmed"};
+  for (const [name, reply, direct] of [
+    ["confirmed", {status: 200, data: confirmed}, 0],
+    ["old daemon without the route", {status: 404}, 1],
+    ["daemon could not reach the server", {status: 503}, 1],
+    ["answer for another receipt", {status: 200, data: {...confirmed, recall_id: ID2}}, 1],
+    ["hung daemon", null, 1],
+    ["local recall switched off", {status: 200, data: confirmed}, 1],
+  ] as const) {
+    const f = await fixture(t, (_body, res) => res.end(JSON.stringify({success: true, data: confirmed})));
+    const asked: Array<{url?: string; body: Record<string, unknown>}> = [];
+    const socket = join(f.home, "confirm.sock");
+    const server = createServer(async (req, res) => {
+      const chunks = []; for await (const chunk of req) chunks.push(chunk);
+      if (req.url === "/recall") { res.end(JSON.stringify({data: signedData()})); return; }
+      asked.push({url: req.url, body: JSON.parse(Buffer.concat(chunks).toString())});
+      if (reply) res.writeHead(reply.status).end(JSON.stringify("data" in reply ? {data: reply.data} : {}));
+    });
+    await new Promise<void>(done => server.listen(socket, () => done()));
+    t.after(() => new Promise<void>(done => { server.closeAllConnections(); server.close(() => done()); }));
+    f.config.semantic_socket = socket;
+    await writeFile(join(f.home, "mind.env"), envContent(f.config), {mode: 0o600});
+    await runHook(prompt(), async () => undefined);
+    assert.equal((await f.state())[0].pending_recalls.length, 1, name);
+    const off = name === "local recall switched off";
+    if (off) await setMindLocalRecall(false, f.home);
+    const started = Date.now();
+    await runHook({hook_event_name: "Stop", session_id: "s"});
+    assert.ok(Date.now() - started < 3800, name);
+    const body = {recall_id: RECALL_ID, recall_token: RECALL_TOKEN, context_sha256: CONTEXT_HASH, caller: "claude_code"};
+    assert.deepEqual(asked, off ? [] : [{url: "/confirm", body}], name);
+    assert.deepEqual(f.calls, direct ? [body] : [], name);
+    assert.deepEqual((await f.state())[0].pending_recalls, [], name);
+  }
+});
