@@ -10,7 +10,7 @@ test("actual Swift media descriptors, layers, layout, integrity/cache/retry and 
   const root = "ios/LeileiOS/LeileiOS/";
   try {
     fs.copyFileSync("tests/fixtures/native-live-media-foundation.swift", path.join(temp,"Checks.swift"));
-    const names = ["NativeLiveMarkdownModel", "NativeLiveRichTextProjection", "NativeLiveVisualNode", "NativeLiveVisualRendererRegistry", "NativeLiveVisualSandboxModel", "NativeLiveSVGModel", "NativeLiveStructuredToolResult", "NativeLiveCitationPresentation", "NativeLiveStructuredJSON", "NativeLiveMessagePresentation", "NativeLiveMessagePresentationProjection", "NativeLiveMediaPresentation", "NativeLiveAttachmentCache", "NativeLiveImageLoader", "NativeLiveFilePreviewLifecycle"];
+    const names = ["NativeLiveMarkdownModel", "NativeLiveRichTextProjection", "NativeLiveVisualNode", "NativeLiveVisualRendererRegistry", "NativeLiveVisualSandboxModel", "NativeLiveSVGModel", "NativeLiveStructuredToolResult", "NativeLiveCitationPresentation", "NativeLiveStructuredJSON", "NativeLiveMessagePresentation", "NativeLiveMessagePresentationProjection", "NativeLiveMediaPresentation", "NativeLiveMediaPlaceholder", "NativeLiveAttachmentCache", "NativeLiveImageLoader", "NativeLiveFilePreviewLifecycle"];
     const files = names.map(n => root + "Chat/MessageSurface/" + n + ".swift").filter(fs.existsSync);
     const compiled = spawnSync("xcrun", ["swiftc", "-parse-as-library", "-module-cache-path", path.join(temp,"cache"), root + "Infrastructure/NativeLiveRuntimeModels.swift", root + "Infrastructure/API/NativeLive/NativeLiveModels.swift", root + "Infrastructure/API/NativeLive/NativeLiveInputMode.swift", ...files, path.join(temp,"Checks.swift"), "-o", path.join(temp,"check")], {encoding:"utf8", timeout:120000});
     assert.equal(compiled.status,0,compiled.stderr);
@@ -232,4 +232,20 @@ test("attachment bytes are reused from verified cache before requesting a fresh 
     cacheLookup < slotRequest,
     "verified cache must be checked before requesting a new download slot",
   );
+});
+
+// Wiring only: the frame policies themselves run in the Swift media fixture.
+test("image placeholders hold the loaded frame and reloads keep the current image", () => {
+  const renderer = fs.readFileSync("ios/LeileiOS/LeileiOS/Chat/MessageSurface/NativeLiveMediaRenderer.swift","utf8");
+  const gallery = fs.readFileSync("ios/LeileiOS/LeileiOS/Chat/MessageSurface/NativeLiveImageGallery.swift","utf8");
+  const sticker = renderer.slice(renderer.indexOf("@ViewBuilder private var stickerTile"),renderer.indexOf("@ViewBuilder private var compactTile"));
+  assert.match(renderer,/NativeLiveStickerLayout\.size\(aspectRatio:/);
+  assert.match(sticker,/\.frame\(width:stickerSize\?\.width,height:stickerSize\?\.height/);
+  assert.match(sticker,/Color\.clear\.frame\(width:stickerSize\?\.width/);
+  assert.match(renderer,/NativeLiveImagePlaceholder\.keepsImageFrame\(kind:input\.mediaKind,state:loader\.state/);
+  assert.match(renderer,/NativeLiveImageAspectMemory\.shared\.record\(decoded\.aspectRatio,for:input\)/);
+  const load = renderer.slice(renderer.indexOf("func load("),renderer.indexOf("struct NativeLiveMediaRenderer"));
+  assert.match(load,/if imageKey != key \{ image = nil/);
+  assert.doesNotMatch(load,/state = \.loading; error = nil; image = nil/);
+  assert.match(gallery,/loader\.image \?\? \(loader\.error == nil \? NativeLiveImagePreviewStore\.image\(for:input\)/);
 });

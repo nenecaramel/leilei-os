@@ -163,6 +163,43 @@ import CoreGraphics
         catch let error as NativeLiveMediaError { precondition(error == .integrityFailed) }
         _ = try await diskCache.bytes(key:key) { bytes }
         try? FileManager.default.removeItem(at:diskRoot)
+        // A sticker's placeholder is its fitted box: square when its shape is
+        // unknown, otherwise the same 220-point fit the loaded image takes.
+        precondition(NativeLiveStickerLayout.size(aspectRatio:nil) == CGSize(width:220,height:220))
+        precondition(NativeLiveStickerLayout.size(aspectRatio:2) == CGSize(width:220,height:110))
+        precondition(NativeLiveStickerLayout.size(aspectRatio:0.5) == CGSize(width:110,height:220))
+        for bad in [0.0,-1,.nan,.infinity] { precondition(NativeLiveStickerLayout.size(aspectRatio:bad) == CGSize(width:220,height:220)) }
+        // An image keeps its final frame while it is fetched or decoded; states
+        // that will never produce an image keep the file row and its actions.
+        for state in [NativeLiveMediaState.ready,.loading,.loaded] {
+            precondition(NativeLiveImagePlaceholder.keepsImageFrame(kind:.bitmap,state:state,failed:false))
+            precondition(!NativeLiveImagePlaceholder.keepsImageFrame(kind:.bitmap,state:state,failed:true))
+            precondition(!NativeLiveImagePlaceholder.keepsImageFrame(kind:.file,state:state,failed:false))
+        }
+        for state in [NativeLiveMediaState.uploading,.failed,.integrityFailed,.unavailable] {
+            precondition(!NativeLiveImagePlaceholder.keepsImageFrame(kind:.bitmap,state:state,failed:false))
+        }
+        // Image shapes are remembered by content across launches, bounded, and
+        // never from an invalid ratio.
+        let suite = "leilei-aspect-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName:suite)!
+        let memory = NativeLiveImageAspectMemory(defaults:defaults,limit:2)
+        let shaped = NativeLiveAttachmentPresentationInput(entityID:"e1",draftID:"d1",filename:"meme_0001.webp",mimeType:"image/webp",kind:"image",materialization:"ready",metadata:["sha256":.string(String(repeating:"a",count:64))])
+        let unshaped = NativeLiveAttachmentPresentationInput(entityID:"e2",draftID:"d2",filename:"meme_0002.webp",mimeType:"image/webp",kind:"image",materialization:"ready")
+        precondition(memory.aspectRatio(for:shaped) == nil)
+        memory.record(2, for:shaped)
+        memory.record(.nan, for:unshaped)
+        precondition(memory.aspectRatio(for:shaped) == 2 && memory.aspectRatio(for:unshaped) == nil)
+        let relaunched = NativeLiveImageAspectMemory(defaults:defaults,limit:2)
+        precondition(relaunched.aspectRatio(for:shaped) == 2, "shape must survive a relaunch")
+        let sameContent = NativeLiveAttachmentPresentationInput(entityID:"other",draftID:"other",filename:"copy.webp",mimeType:"image/webp",kind:"image",materialization:"ready",metadata:["sha256":.string(String(repeating:"A",count:64))])
+        precondition(relaunched.aspectRatio(for:sameContent) == 2, "the same bytes share one shape")
+        relaunched.record(1, for:unshaped)
+        let third = NativeLiveAttachmentPresentationInput(entityID:"e3",draftID:"d3",filename:"c.png",mimeType:"image/png",kind:"image",materialization:"ready")
+        relaunched.record(0.5, for:third)
+        precondition(relaunched.aspectRatio(for:shaped) == nil, "the oldest shape is dropped past the limit")
+        precondition(relaunched.aspectRatio(for:unshaped) == 1 && relaunched.aspectRatio(for:third) == 0.5)
+        defaults.removePersistentDomain(forName:suite)
         print("Media foundation PASS")
     }
 }
