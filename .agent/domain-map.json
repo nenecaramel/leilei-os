@@ -394,7 +394,6 @@
         "tests/ios-settings-export-restore-v4.test.ts",
         "tests/ios-settings-task-lifecycle.test.ts",
         "tests/ios-sidebar-render-equivalence.test.ts",
-        "tests/ios-sonnet-55-execution-selection.test.ts",
         "tests/ios-spotify-result-surface.test.ts",
         "tests/ios-swift-declarations.test.ts",
         "tests/ios-universe-node-lifecycle.test.ts"
@@ -1060,7 +1059,6 @@
         "tests/ios-settings-export-restore-v4.test.ts",
         "tests/ios-settings-task-lifecycle.test.ts",
         "tests/ios-sidebar-render-equivalence.test.ts",
-        "tests/ios-sonnet-55-execution-selection.test.ts",
         "tests/ios-spotify-result-surface.test.ts",
         "tests/ios-swift-declarations.test.ts",
         "tests/ios-universe-node-lifecycle.test.ts"

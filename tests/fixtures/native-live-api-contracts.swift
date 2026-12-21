@@ -8,12 +8,18 @@ import Foundation
         let ordinary = try object(NativeLiveSendBody(dispatchTarget: "claude_code", requestId: "r", operation: "send", conversationId: "c", expectedHeadMessageId: nil, text: "中文", attachmentIds: [], execution: nil))
         precondition(Set(ordinary.keys) == Set(["dispatch_target","request_id","operation","conversation_id","expected_head_message_id","text"]))
         precondition(ordinary["expected_head_message_id"] is NSNull && ordinary["text"] as? String == "中文")
-        let execution = NativeLiveExecutionSelection(model: .sonnet55, thinking: .adaptive, effort: .high)
+        // The owner keeps one model. A retired id saved on the device or read from an
+        // old turn has no case, so the saved choice falls back to the default.
+        precondition(NativeLiveClaudeModel.allCases.map(\.rawValue) == ["claude-opus-5-5"])
+        precondition(NativeLiveClaudeModel(rawValue: "claude-sonnet-5-5") == nil)
+        precondition(NativeLiveClaudeModel.opus55.supportedThinkingModes == [.adaptive])
+        precondition(NativeLiveClaudeModel.opus55.supportedEffortLevels(thinking: .adaptive) == NativeLiveEffortLevel.allCases)
+        let execution = NativeLiveExecutionSelection(model: .opus55, thinking: .adaptive, effort: .high)
         let voice = try object(NativeLiveSendBody(dispatchTarget: "claude_code", requestId: "r", operation: "send", conversationId: "c", expectedHeadMessageId: "head", text: "", attachmentIds: ["a", "b"], execution: execution, inputMode: .voice))
         precondition(voice["input_mode"] as? String == "voice" && voice["expected_head_message_id"] as? String == "head")
         precondition(voice["attachment_ids"] as? [String] == ["a", "b"])
         let selection = voice["execution"] as! [String:String]
-        precondition(selection == ["model":"claude-sonnet-5-5","thinking":"adaptive","effort":"high"])
+        precondition(selection == ["model":"claude-opus-5-5","thinking":"adaptive","effort":"high"])
         let retry = try object(NativeLiveRetryBody(dispatchTarget: "claude_code", requestId: "r", operation: "retry", conversationId: "c", targetUserMessageId: "u", execution: nil))
         precondition(Set(retry.keys) == Set(["dispatch_target","request_id","operation","conversation_id","target_user_message_id"]))
         precondition(retry["target_user_message_id"] as? String == "u")
