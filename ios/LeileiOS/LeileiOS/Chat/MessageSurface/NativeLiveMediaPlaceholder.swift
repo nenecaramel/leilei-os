@@ -21,13 +21,13 @@ enum NativeLiveImagePlaceholder {
 
 // Remembers each image's shape by content, across launches, so a sticker's
 // first frame already has its loaded size. Bounded; the oldest shape goes first.
-nonisolated final class NativeLiveImageAspectMemory: @unchecked Sendable {
+// Main-actor isolated (the app default), like the loader and views that use it.
+final class NativeLiveImageAspectMemory {
     static let shared = NativeLiveImageAspectMemory(defaults:.standard)
     private struct Entry: Codable { let key: String; let ratio: Double }
     private let defaults: UserDefaults
     private let limit: Int
     private let storageKey = "nativeLive.imageAspectRatios.v1"
-    private let lock = NSLock()
     private var entries: [Entry]
     private var ratios: [String: Double]
 
@@ -41,13 +41,11 @@ nonisolated final class NativeLiveImageAspectMemory: @unchecked Sendable {
 
     func aspectRatio(for input: NativeLiveAttachmentPresentationInput) -> Double? {
         guard let key = Self.key(input) else { return nil }
-        lock.lock(); defer { lock.unlock() }
         return ratios[key]
     }
 
     func record(_ ratio: Double, for input: NativeLiveAttachmentPresentationInput) {
         guard ratio.isFinite, ratio > 0, let key = Self.key(input) else { return }
-        lock.lock(); defer { lock.unlock() }
         if let known = ratios[key], abs(known - ratio) < 0.001 { return }
         entries.removeAll { $0.key == key }
         entries.append(.init(key:key,ratio:ratio))
