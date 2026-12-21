@@ -3,12 +3,30 @@ import Combine
 import UIKit
 import QuickLook
 
+// The last image decoded for each attachment, so a recreated row or a newly
+// opened gallery page shows it in its first frame instead of a placeholder.
+@MainActor enum NativeLiveImagePreviewStore {
+    private static let cache: NSCache<NSString,UIImage> = {
+        let cache = NSCache<NSString,UIImage>(); cache.countLimit = 96; return cache
+    }()
+    static func key(_ input: NativeLiveAttachmentPresentationInput) -> NSString {
+        "\(input.entityID ?? "draft:\(input.draftID)")|\(input.sha256 ?? "")" as NSString
+    }
+    static func image(for input: NativeLiveAttachmentPresentationInput) -> UIImage? { cache.object(forKey:key(input)) }
+    static func store(_ image: UIImage, for input: NativeLiveAttachmentPresentationInput) { cache.setObject(image,forKey:key(input)) }
+}
+
 @MainActor final class NativeLiveMediaLoadState: ObservableObject {
     @Published var state: NativeLiveMediaState = .ready
     @Published var image: UIImage?
     @Published var error: String?
+    private var imageKey: NSString?
     func load(_ input: NativeLiveAttachmentPresentationInput, appModel: AppModel, pixels: Int, draftData: Data? = nil) async {
-        state = .loading; error = nil; image = nil
+        // A reload of the same attachment at another size keeps the current
+        // image until the new one is ready; another attachment starts empty.
+        let key = NativeLiveImagePreviewStore.key(input)
+        if imageKey != key { image = nil; imageKey = nil }
+        state = .loading; error = nil
         do {
             let data: Data
             let identity: String
@@ -40,11 +58,15 @@ import QuickLook
                     throw NativeLiveMediaError.decodeFailed
                 }
                 try Task.checkCancellation()
-                image = UIImage(cgImage:decoded.image)
+                let loaded = UIImage(cgImage:decoded.image)
+                image = loaded; imageKey = key
+                NativeLiveImagePreviewStore.store(loaded,for:input)
+                NativeLiveImageAspectMemory.shared.record(decoded.aspectRatio,for:input)
             }
             state = .loaded
         } catch is CancellationError {} catch {
             let failure = error as? NativeLiveMediaError ?? .downloadFailed
+            image = nil; imageKey = nil
             self.error = failure.localizedDescription; state = failure.state
         }
     }
@@ -154,6 +176,10 @@ struct NativeLiveMediaCard: View {
     @State private var isOpening = false
     @State private var openError: String?
     @State private var ownGallery: NativeLiveGallerySelection?
+    private var displayImage: UIImage? {
+        guard input.mediaKind == .bitmap else { return nil }
+        return loader.image ?? (loader.error == nil ? NativeLiveImagePreviewStore.image(for:input) : nil)
+    }
 
     @ViewBuilder var body: some View {
         if input.mediaKind == .audio { NativeLiveAudioAttachmentBubble(input: input) }
@@ -166,7 +192,7 @@ struct NativeLiveMediaCard: View {
                 stickerTile
             } else if compactImage {
                 compactTile
-            } else if input.mediaKind == .bitmap, let image = loader.image {
+            } else if input.mediaKind == .bitmap, let image = displayImage {
                 Button {
                     if let onImageOpen { onImageOpen() }
                     else { ownGallery = .init(inputs:[input],selectedID:input.entityID ?? input.draftID) }
@@ -182,6 +208,12 @@ struct NativeLiveMediaCard: View {
                 .overlay(alignment:.bottomLeading) {
                     if let label = input.stillPreviewLabel { Text(label).font(.caption).padding(5).background(.thinMaterial) }
                 }
+            } else if NativeLiveImagePlaceholder.keepsImageFrame(kind:input.mediaKind,state:loader.state,failed:openError != nil || loader.error != nil) {
+                // Same square as the loaded image above.
+                Color.primary.opacity(0.045)
+                    .aspectRatio(1,contentMode:.fit)
+                    .overlay { ProgressView() }
+                    .accessibilityLabel(input.filename)
             } else {
                 Button { open() } label: { fileLabel }
                     .buttonStyle(.plain).disabled(isOpening || input.presentationState == .uploading)
@@ -209,8 +241,17 @@ struct NativeLiveMediaCard: View {
         .fullScreenCover(item:$ownGallery) { NativeLiveImageGallery(selection:$0) }
     }
 
+    // Outside a grid the sticker's frame is fixed before and after loading;
+    // inside one the grid tile already fixes it.
+    private var stickerSize: CGSize? {
+        guard !compactImage else { return nil }
+        let ratio = displayImage.map { Double($0.size.width/max(1,$0.size.height)) }
+            ?? NativeLiveImageAspectMemory.shared.aspectRatio(for:input)
+        return NativeLiveStickerLayout.size(aspectRatio:ratio)
+    }
+
     @ViewBuilder private var stickerTile: some View {
-        if let image = loader.image {
+        if let image = displayImage {
             Button {
                 if let onImageOpen { onImageOpen() }
                 else { ownGallery = .init(inputs:[input],selectedID:input.entityID ?? input.draftID) }
@@ -219,17 +260,18 @@ struct NativeLiveMediaCard: View {
                     .resizable()
                     .scaledToFit()
                     .frame(maxWidth:220,maxHeight:220,alignment:.leading)
+                    .frame(width:stickerSize?.width,height:stickerSize?.height,alignment:.leading)
             }
             .buttonStyle(.plain)
             .frame(maxWidth:220,alignment:.leading)
             .accessibilityLabel(input.filename)
         } else {
-            Color.clear.frame(width:220,height:220)
+            Color.clear.frame(width:stickerSize?.width ?? 220,height:stickerSize?.height ?? 220)
         }
     }
 
     @ViewBuilder private var compactTile: some View {
-        if let image = loader.image {
+        if let image = displayImage {
             Button {
                 if let onImageOpen { onImageOpen() }
                 else { ownGallery = .init(inputs:[input],selectedID:input.entityID ?? input.draftID) }

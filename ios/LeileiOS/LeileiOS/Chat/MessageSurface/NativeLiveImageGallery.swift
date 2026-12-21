@@ -28,7 +28,8 @@ private struct NativeLiveGalleryPage: View {
     @Environment(\.displayScale) private var displayScale
     var body: some View {
         Group {
-            if let image = loader.image {
+            // The chat's smaller copy shows at once; the sharper one replaces it.
+            if let image = loader.image ?? (loader.error == nil ? NativeLiveImagePreviewStore.image(for:input) : nil) {
                 NativeLiveZoomImage(image:image,onZoom:zoomChanged)
                     .accessibilityLabel(input.filename)
             } else if let error = loader.error {

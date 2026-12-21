@@ -69,8 +69,26 @@ test('presentation seams preserve ordinary cards, tool permission order, project
   assert.match(renderer.slice(currentPaintStart,currentPaintEnd), /NativeLiveIMessageContentPanel\(\s*originalOpacity: 0\.045,\s*originalCornerRadius: 12/);
   assert.match(renderer.slice(currentPaintStart,currentPaintEnd), /Color\.primary\.opacity\(0\.045\)/);
   const withoutAcceptedFileLabel=legacyRender.slice(0,currentPaintStart)+previous.slice(originalPaintStart,originalPaintEnd)+legacyRender.slice(currentPaintEnd);
-  assert.equal(withoutAcceptedFileLabel,previous,
-    'Media loader, gallery, playback routing, retries and non-file renderers remain immutable');
+  // Owner-approved 12/22: images keep their loaded frame while loading and a
+  // reload keeps the current image (behavior in the Swift media fixture), so
+  // the loader and image tiles are no longer frozen. Gallery/grid routing,
+  // retries and file opening stay byte-for-byte.
+  const section=(source:string,start:string,end?:string)=>{
+    const from=source.indexOf(start); assert.ok(from>=0,'Missing '+start);
+    const to=end===undefined?source.length:source.indexOf(end,from); assert.ok(to>from,'Missing '+end);
+    return source.slice(from,to);
+  };
+  for(const [start,end] of [
+    ['struct NativeLiveMediaRenderer: View {','struct NativeLiveMediaCard: View {'],
+    ['    private func retryFailedOperation()',undefined],
+  ] as const) assert.equal(section(withoutAcceptedFileLabel,start,end),section(previous,start,end),
+    'Gallery, grid routing, retries and file opening remain immutable: '+start);
+  assert.ok(singleTile.includes('if input.mediaKind == .audio { NativeLiveAudioAttachmentBubble(input: input) }'),'Audio playback routing');
+  const load=section(singleTile,'    func load(','struct NativeLiveMediaRenderer: View {');
+  for(const line of ['guard input.presentationState == .ready || input.presentationState == .loaded else {',
+    'let loaded = try await appModel.nativeLiveAttachmentBytes(input)','} catch is CancellationError {',
+    'throw NativeLiveMediaError.decodeFailed','let failure = error as? NativeLiveMediaError ?? .downloadFailed',
+    'self.error = failure.localizedDescription; state = failure.state']) assert.ok(load.includes(line),'Loader keeps '+line);
   const tool=readFileSync(media+'NativeLiveToolActivity.swift','utf8');
   const toolBaseline=baseline(media+'NativeLiveToolActivity.swift');
   const stableToolActivity=(source:string)=>source.slice(source.indexOf('struct NativeLiveToolActivityRow: View'),source.indexOf('enum NativeLiveToolCallState: Equatable'));
