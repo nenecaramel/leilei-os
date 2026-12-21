@@ -277,11 +277,6 @@ enum NativeLiveTurnWaitResult: Sendable, Equatable {
 
 enum NativeLiveClaudeModel: String, CaseIterable, Codable, Sendable, Equatable, Identifiable {
     case opus55 = "claude-opus-5-5"
-    case sonnet55 = "claude-sonnet-5-5"
-    case opus5 = "claude-opus-5"
-    case sonnet5 = "claude-sonnet-5"
-    case opus46 = "claude-opus-4-6"
-    case sonnet46 = "claude-sonnet-4-6"
 
     var id: String { rawValue }
 
@@ -289,16 +284,6 @@ enum NativeLiveClaudeModel: String, CaseIterable, Codable, Sendable, Equatable, 
         switch self {
         case .opus55:
             return "Opus 5.5"
-        case .sonnet55:
-            return "Sonnet 5.5"
-        case .opus5:
-            return "Opus 5"
-        case .sonnet5:
-            return "Sonnet 5"
-        case .opus46:
-            return "Opus 4.6"
-        case .sonnet46:
-            return "Sonnet 4.6"
         }
     }
 
@@ -306,10 +291,6 @@ enum NativeLiveClaudeModel: String, CaseIterable, Codable, Sendable, Equatable, 
         switch self {
         case .opus55:
             return [.adaptive]
-        case .sonnet55:
-            return [.adaptive, .betweenTools]
-        case .opus5, .sonnet5, .opus46, .sonnet46:
-            return [.adaptive, .disabled]
         }
     }
 
@@ -317,18 +298,8 @@ enum NativeLiveClaudeModel: String, CaseIterable, Codable, Sendable, Equatable, 
         thinking: NativeLiveThinkingMode
     ) -> [NativeLiveEffortLevel] {
         switch self {
-        case .opus55, .sonnet5:
+        case .opus55:
             return [.low, .medium, .high, .xhigh, .max]
-        case .sonnet55:
-            return thinking == .betweenTools
-                ? [.low, .medium, .high]
-                : [.low, .medium, .high, .xhigh, .max]
-        case .opus5:
-            return thinking == .disabled
-                ? [.low, .medium, .high]
-                : [.low, .medium, .high, .xhigh, .max]
-        case .opus46, .sonnet46:
-            return [.low, .medium, .high, .max]
         }
     }
 }
