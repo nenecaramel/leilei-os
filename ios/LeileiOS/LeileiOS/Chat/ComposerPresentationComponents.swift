@@ -216,10 +216,8 @@ struct ComposerModelMenu: View {
     let model: NativeLiveClaudeModel
     @Binding var effort: NativeLiveEffortLevel
     let modelSelection: Binding<NativeLiveClaudeModel>
-    let thinkingSelection: Binding<NativeLiveThinkingMode>
     let modelOptions: [NativeLiveClaudeModel]
     let availableEffortLevels: [NativeLiveEffortLevel]
-    let thinkingOptions: [NativeLiveThinkingMode]
 
     var body: some View {
         Menu {
@@ -239,19 +237,6 @@ struct ComposerModelMenu: View {
             Section("Effort") {
                 Picker("", selection: $effort) {
                     ForEach(availableEffortLevels) { option in
-                        Text(option.displayName)
-                            .tag(option)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.inline)
-            }
-
-            Section("Thinking") {
-                Picker("", selection: thinkingSelection) {
-                    ForEach(
-                        thinkingOptions
-                    ) { option in
                         Text(option.displayName)
                             .tag(option)
                     }

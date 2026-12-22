@@ -86,14 +86,6 @@ extension View {
                                 precondition(old.snapshot == current.snapshot,"Model correction mismatch")
                                 selections+=1
                             }
-                            for target in NativeLiveThinkingMode.allCases {
-                                let old=ComposerSelectionBox(model,thinking,effort), current=ComposerSelectionBox(model,thinking,effort)
-                                let lhs=BaselineChatComposer(text:.constant(""),model:old.modelBinding,thinking:old.thinkingBinding,effort:old.effortBinding,voiceLanguage:.constant(.english),isFocused:$focused)
-                                let rhs=ChatComposer(text:.constant(""),model:current.modelBinding,thinking:current.thinkingBinding,effort:current.effortBinding,voiceLanguage:.constant(.english),isFocused:$focused)
-                                lhs.fixtureSelectThinking(target);rhs.fixtureSelectThinking(target)
-                                precondition(old.snapshot == current.snapshot,"Thinking/effort correction mismatch")
-                                selections+=1
-                            }
                         }
                     }
                 }
