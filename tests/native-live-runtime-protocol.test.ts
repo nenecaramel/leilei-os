@@ -232,6 +232,32 @@ test("runtime command carries optional validated execution selection", () => {
   });
 });
 
+test("runtime command accepts Opus 5.6 with adaptive thinking only", () => {
+  const input = {
+    protocol_version: 4,
+    dispatch_target: "claude_code",
+    prepare_id: prepareId,
+    request_id: requestId,
+    operation: "send",
+    conversation_id: conversationId,
+    canonical_user_message_id: userMessageId,
+    runtime_mode: "new",
+    parent_provider_session_id: null,
+    prompt: "hello",
+  };
+  const selection = { model: "claude-opus-5-6", thinking: "adaptive", effort: "max" };
+  assert.deepEqual(
+    parseNativeLiveRuntimeCommand({ ...input, execution_selection: selection }).execution_selection,
+    selection,
+  );
+  for (const thinking of ["disabled", "between_tools"]) {
+    assert.throws(
+      () => parseNativeLiveRuntimeCommand({ ...input, execution_selection: { ...selection, thinking } }),
+      /not supported by the selected model/i,
+    );
+  }
+});
+
 test("runtime command accepts Sonnet 5.5 native between_tools thinking", () => {
   const command = parseNativeLiveRuntimeCommand({
     protocol_version: 4,

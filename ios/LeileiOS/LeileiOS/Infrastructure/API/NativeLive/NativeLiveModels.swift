@@ -276,12 +276,15 @@ enum NativeLiveTurnWaitResult: Sendable, Equatable {
 }
 
 enum NativeLiveClaudeModel: String, CaseIterable, Codable, Sendable, Equatable, Identifiable {
+    case opus56 = "claude-opus-5-6"
     case opus55 = "claude-opus-5-5"
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
+        case .opus56:
+            return "Opus 5.6"
         case .opus55:
             return "Opus 5.5"
         }
@@ -289,7 +292,7 @@ enum NativeLiveClaudeModel: String, CaseIterable, Codable, Sendable, Equatable, 
 
     var supportedThinkingModes: [NativeLiveThinkingMode] {
         switch self {
-        case .opus55:
+        case .opus56, .opus55:
             return [.adaptive]
         }
     }
@@ -298,7 +301,7 @@ enum NativeLiveClaudeModel: String, CaseIterable, Codable, Sendable, Equatable, 
         thinking: NativeLiveThinkingMode
     ) -> [NativeLiveEffortLevel] {
         switch self {
-        case .opus55:
+        case .opus56, .opus55:
             return [.low, .medium, .high, .xhigh, .max]
         }
     }

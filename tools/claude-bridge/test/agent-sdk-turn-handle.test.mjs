@@ -1170,6 +1170,8 @@ test("installed Agent SDK cannot write a native command before MCP readiness", a
   let spawns = 0;
   let reconnects = 0;
   let ready = false;
+  let initializeRequest = null;
+  let launchArgs = [];
   const sent = [];
   const beforeReady = [];
   const child = new EventEmitter();
@@ -1197,7 +1199,11 @@ test("installed Agent SDK cannot write a native command before MCP readiness", a
         const subtype = message.request.subtype;
         let response = {};
         let error = null;
-        if (subtype === "mcp_status") {
+        if (subtype === "initialize") {
+          // The SDK sends servers over stdin, and ends the session unless the CLI says it took them.
+          initializeRequest = message.request;
+          response = { mcp_servers_applied: true };
+        } else if (subtype === "mcp_status") {
           ready = reconnects >= 3;
           response = { mcpServers: [{ name: "leileios", status: ready ? "connected" : "failed" }] };
         } else if (subtype === "mcp_reconnect") {
@@ -1232,10 +1238,10 @@ test("installed Agent SDK cannot write a native command before MCP readiness", a
     queryImpl: query,
     queryOptions: {
       verbatimPrompts: false,
-      mcpServers: { leileios: { type: "http", url: "https://example.invalid/mcp" } },
+      mcpServers: { leileios: { type: "http", url: "https://example.invalid/mcp", headers: { Authorization: "Bearer synthetic-secret" } } },
       // The process is fully simulated; do not require a downloaded native CLI.
       pathToClaudeCodeExecutable: process.execPath,
-      spawnClaudeCodeProcess: () => { spawns += 1; return child; },
+      spawnClaudeCodeProcess: ({ args }) => { spawns += 1; launchArgs = args; return child; },
     },
   });
   const result = await handle.start();
@@ -1243,6 +1249,9 @@ test("installed Agent SDK cannot write a native command before MCP readiness", a
   assert.equal(spawns, 1);
   assert.equal(reconnects, 3);
   assert.deepEqual(beforeReady, []);
+  // The MCP credential reaches the CLI over stdin, never on the visible command line.
+  assert.match(JSON.stringify(initializeRequest), /Bearer synthetic-secret/);
+  assert.doesNotMatch(launchArgs.join(" "), /synthetic-secret/);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].message.content[0].text, "/schedule list");
   assert.equal(sent[0].client_composed, undefined);
@@ -1385,7 +1394,8 @@ async function fixture(t, { startIdentity = original, initIdentity = original, a
         const kind = message.request.subtype;
         if (kind === 'mcp_status') ready = true;
         emit({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id,
-          response: kind === 'mcp_status' ? { mcpServers: [{ name: 'leileios', status: 'connected' }] } : {} } });
+          response: kind === 'mcp_status' ? { mcpServers: [{ name: 'leileios', status: 'connected' }] }
+            : kind === 'initialize' ? { mcp_servers_applied: true } : {} } });
         if (kind === 'initialize' && !startupBeforeInitialize) {
           for (const [index, id] of (message.request.hooks?.SessionStart ?? []).flatMap(h => h.hookCallbackIds).entries()) {
             emit({ type: 'control_request', request_id: `session-start-${index}`, request: { subtype: 'hook_callback', callback_id: id,
