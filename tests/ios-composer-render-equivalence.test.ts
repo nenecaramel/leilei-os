@@ -22,7 +22,6 @@ function instrument(source: string, file: string) {
     source += `\nextension ChatComposer {
       func fixtureAction() -> [String] { [actionPresentation.symbol,String(describing:actionPresentation.weight),String(actionPresentation.isDimmed),String(describing:actionPresentation.mode)] }
       func fixtureSelectModel(_ value:NativeLiveClaudeModel) { modelSelection.wrappedValue = value }
-      func fixtureSelectThinking(_ value:NativeLiveThinkingMode) { thinkingSelection.wrappedValue = value }
     }\n`;
   }
   return source.replace(/\.glassEffect\(/g, ".chatTestGlass(");

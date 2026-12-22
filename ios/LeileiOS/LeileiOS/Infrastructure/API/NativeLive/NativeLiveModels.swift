@@ -341,7 +341,7 @@ enum NativeLiveEffortLevel: String, CaseIterable, Codable, Sendable, Equatable, 
         case .high:
             return "High"
         case .xhigh:
-            return "Extra High"
+            return "Extra"
         case .max:
             return "Max"
         }

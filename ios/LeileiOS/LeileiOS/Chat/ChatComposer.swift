@@ -222,14 +222,6 @@ struct ChatComposer: View {
                         }
                     }
                 }
-
-                Section("Thinking") {
-                    Picker("Thinking", selection: thinkingSelection) {
-                        ForEach(Array(model.supportedThinkingModes.reversed())) { option in
-                            Text(option.displayName).tag(option)
-                        }
-                    }
-                }
             } label: {
                 Label("Model Settings", systemImage: "slider.horizontal.3")
             }
@@ -275,10 +267,8 @@ struct ChatComposer: View {
                 model: model,
                 effort: $effort,
                 modelSelection: modelSelection,
-                thinkingSelection: thinkingSelection,
                 modelOptions: Array(NativeLiveClaudeModel.allCases.reversed()),
-                availableEffortLevels: availableEffortLevels,
-                thinkingOptions: Array(model.supportedThinkingModes.reversed())
+                availableEffortLevels: availableEffortLevels
             )
 
             Spacer(minLength: 0)
@@ -486,24 +476,6 @@ struct ChatComposer: View {
         Binding(
             get: { model },
             set: { selectModel($0) }
-        )
-    }
-
-    private var thinkingSelection: Binding<NativeLiveThinkingMode> {
-        Binding(
-            get: { thinking },
-            set: { selection in
-                thinking = selection
-
-                let allowedEfforts = model.supportedEffortLevels(
-                    thinking: selection
-                )
-                if !allowedEfforts.contains(effort) {
-                    effort = allowedEfforts.contains(.high)
-                        ? .high
-                        : allowedEfforts[0]
-                }
-            }
         )
     }
 }

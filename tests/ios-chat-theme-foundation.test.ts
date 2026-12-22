@@ -69,7 +69,7 @@ test('iMessage Composer uses Apple-native controls while retaining existing acti
   for (const label of ['Photo', 'Camera', 'File', 'Call Claude']) {
     assert.ok(imessageBody.includes('Label("' + label + '"'), label);
   }
-  for (const value of ['modelSelection', 'thinkingSelection', 'availableEffortLevels', '$effort']) {
+  for (const value of ['modelSelection', 'availableEffortLevels', '$effort']) {
     assert.ok(imessageBody.includes(value), value);
   }
   assert.match(imessageBody, /primaryActionButton/);

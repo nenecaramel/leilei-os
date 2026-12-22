@@ -30,7 +30,7 @@ function action(s: string) {
 test('Composer extraction preserves action guards and model correction bodies', () => {
   const head = current();
   assert.equal(action(head), action(baseline));
-  for (const name of ['actionPresentation', 'isVoiceActionMode', 'hasSendableContent', 'attachmentsReady', 'availableEffortLevels', 'modelSelection', 'thinkingSelection']) {
+  for (const name of ['actionPresentation', 'isVoiceActionMode', 'hasSendableContent', 'attachmentsReady', 'availableEffortLevels', 'modelSelection']) {
     assert.equal(block(head, `private var ${name}:`), block(baseline, `private var ${name}:`), name);
   }
   assert.equal(block(head, 'private func selectModel('), block(baseline, 'private func selectModel('));
@@ -64,8 +64,10 @@ test('Composer keeps attachment IDs and callback routes through presentation bou
   assert.equal(block(attachments, 'ScrollView(.horizontal'), block(baseline, 'ScrollView(.horizontal'));
   const oldMenu = baseline.slice(baseline.lastIndexOf('Menu {', baseline.indexOf('Section("Model")')));
   const menu = presentation.slice(presentation.indexOf('struct ComposerModelMenu:'));
-  const menuBody = block(menu, 'Menu {').replaceAll('modelOptions', compact('Array(NativeLiveClaudeModel.allCases.reversed())')).replaceAll('thinkingOptions', compact('Array(model.supportedThinkingModes.reversed())'));
-  assert.equal(menuBody, block(oldMenu, 'Menu {'), 'Menu order, Picker style and selection routes');
+  const menuBody = block(menu, 'Menu {').replaceAll('modelOptions', compact('Array(NativeLiveClaudeModel.allCases.reversed())'));
+  // The owner removed the Thinking section: every offered model has one mode.
+  const removedThinking = `Section("Thinking"){${block(oldMenu, 'Section("Thinking")')}}`;
+  assert.equal(menuBody, block(oldMenu, 'Menu {').replace(removedThinking, ''), 'Menu order, Picker style and selection routes');
   const acceptedAttachmentMenu = block(baseline, 'Menu {')
     .replace(/(Label\([^}]+\)})/g, '$1.disabled(!canAttach)')
     + compact(`Divider() Button { onStartVoiceCall?() } label: {
@@ -77,7 +79,7 @@ test('Composer keeps attachment IDs and callback routes through presentation bou
   assert.equal(block(presentation, 'struct ComposerPrimaryActionButtonStyle:'), block(baseline, 'struct ComposerPrimaryActionButtonStyle:'));
   const oldLabel = block(baseline, 'private var composerActionLabel:').replaceAll('actionPresentation.', 'presentation.').replaceAll('composerActionSymbol', 'presentation.symbol').replaceAll('composerActionWeight', 'presentation.weight');
   assert.equal(block(presentation, 'struct ComposerPrimaryActionLabel:').split('varbody:someView{')[1].slice(0, -1), oldLabel);
-  for (const route of ['onCancelEdit: onCancelEdit', 'onRemoveAttachment: onRemoveAttachment', 'onRetryAttachment: onRetryAttachment', 'onPickPhoto: onPickPhoto', 'onTakePhoto: onTakePhoto', 'onPickFile: onPickFile', 'modelSelection: modelSelection', 'thinkingSelection: thinkingSelection', 'effort: $effort']) {
+  for (const route of ['onCancelEdit: onCancelEdit', 'onRemoveAttachment: onRemoveAttachment', 'onRetryAttachment: onRetryAttachment', 'onPickPhoto: onPickPhoto', 'onTakePhoto: onTakePhoto', 'onPickFile: onPickFile', 'modelSelection: modelSelection', 'effort: $effort']) {
     assert.ok(compact(current()).includes(compact(route)), route);
   }
   for (const callback of ['onCancelEdit?()', 'onPickPhoto?()', 'onTakePhoto?()', 'onPickFile?()']) assert.ok(compact(presentation).includes(callback), callback);
@@ -85,7 +87,7 @@ test('Composer keeps attachment IDs and callback routes through presentation bou
   assert.ok(compact(current()).includes('isFocused.wrappedValue=false'));
   assert.ok(compact(current()).includes('NativeLiveComposerTextInput(text:$text,textSnapshot:text,isFocused:isFocused,focusSnapshot:isFocused.wrappedValue).equatable()'));
   assert.ok(compact(presentation).includes('Picker("",selection:modelSelection)'));
-  assert.ok(compact(presentation).includes('Picker("",selection:thinkingSelection)'));
+  assert.doesNotMatch(current() + presentation, /thinkingSelection|Section\("Thinking"\)/);
   assert.ok(compact(presentation).includes('Picker("",selection:$effort)'));
-  for (const options of ['Array(NativeLiveClaudeModel.allCases.reversed())', 'Array(model.supportedThinkingModes.reversed())']) assert.ok(compact(current()).includes(compact(options)));
+  assert.ok(compact(current()).includes(compact('Array(NativeLiveClaudeModel.allCases.reversed())')));
 });
