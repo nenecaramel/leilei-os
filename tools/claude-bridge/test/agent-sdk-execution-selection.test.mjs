@@ -6,8 +6,9 @@ import {
   normalizeAgentSdkExecutionSelection,
 } from "../src/agent-sdk-execution-selection.mjs";
 
-test("LeileiOS exposes the six approved Claude model ids", () => {
+test("LeileiOS exposes the seven approved Claude model ids", () => {
   assert.deepEqual(LEILEIOS_CLAUDE_MODELS, [
+    "claude-opus-5-6",
     "claude-opus-5-5",
     "claude-sonnet-5-5",
     "claude-opus-5",
@@ -90,6 +91,21 @@ test("Opus 5.5 requires adaptive thinking and accepts xhigh", () => {
       }),
     /not supported by claude-opus-5-5/i,
   );
+});
+
+test("Opus 5.6 requires adaptive thinking and accepts every effort level", () => {
+  for (const effort of ["low", "medium", "high", "xhigh", "max"]) {
+    assert.deepEqual(
+      normalizeAgentSdkExecutionSelection({ model: "claude-opus-5-6", thinking: "adaptive", effort }),
+      { model: "claude-opus-5-6", thinking: { type: "adaptive" }, effort },
+    );
+  }
+  for (const thinking of ["disabled", "between_tools"]) {
+    assert.throws(
+      () => normalizeAgentSdkExecutionSelection({ model: "claude-opus-5-6", thinking, effort: "high" }),
+      /not supported by claude-opus-5-6/i,
+    );
+  }
 });
 
 test("Opus 5 supports full effort range with adaptive thinking and bounds disabled thinking to high", () => {

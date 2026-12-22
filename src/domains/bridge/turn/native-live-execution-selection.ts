@@ -1,4 +1,5 @@
 export const NATIVE_LIVE_CLAUDE_MODELS = [
+  "claude-opus-5-6",
   "claude-opus-5-5",
   "claude-sonnet-5-5",
   "claude-opus-5",
@@ -41,6 +42,10 @@ const CAPABILITIES: Record<
     effort: readonly NativeLiveEffortLevel[];
   }
 > = {
+  "claude-opus-5-6": {
+    thinking: ["adaptive"],
+    effort: ["low", "medium", "high", "xhigh", "max"],
+  },
   "claude-opus-5-5": {
     thinking: ["adaptive"],
     effort: ["low", "medium", "high", "xhigh", "max"],

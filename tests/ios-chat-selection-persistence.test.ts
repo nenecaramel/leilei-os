@@ -37,19 +37,19 @@ ${declarations}
      testDefaults.removePersistentDomain(forName: suiteName)
      var first = SelectionHarness()
      precondition(first.model == .opus55 && first.effort == .high)
-     first.model = .opus55
+     first.model = .opus56
      first.effort = .max
      let recreated = SelectionHarness()
-     precondition(recreated.model == .opus55 && recreated.effort == .max, "recreated view lost selection")
-     precondition(testDefaults.string(forKey: "nativeLive.model") == "claude-opus-5-5", "model choice was not stored")
+     precondition(recreated.model == .opus56 && recreated.effort == .max, "recreated view lost selection")
+     precondition(testDefaults.string(forKey: "nativeLive.model") == "claude-opus-5-6", "model choice was not stored")
      var otherConversation = SelectionHarness()
      otherConversation.effort = .low
      let reopened = SelectionHarness()
-     precondition(reopened.model == .opus55 && reopened.effort == .low, "conversation switch lost selection")
+     precondition(reopened.model == .opus56 && reopened.effort == .low, "conversation switch lost selection")
      testDefaults.synchronize()
    } else {
      let afterRestart = SelectionHarness()
-     precondition(afterRestart.model == .opus55 && afterRestart.effort == .low, "process restart lost selection")
+     precondition(afterRestart.model == .opus56 && afterRestart.effort == .low, "process restart lost selection")
      testDefaults.set("claude-sonnet-5-5", forKey: "nativeLive.model")
      let retired = SelectionHarness()
      precondition(retired.model == .opus55 && retired.effort == .low, "a retired saved model should become the default and keep effort")

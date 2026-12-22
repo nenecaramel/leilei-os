@@ -1,4 +1,5 @@
 export const LEILEIOS_CLAUDE_MODELS = Object.freeze([
+  "claude-opus-5-6",
   "claude-opus-5-5",
   "claude-sonnet-5-5",
   "claude-opus-5",
@@ -22,6 +23,10 @@ export const LEILEIOS_THINKING_MODES = Object.freeze([
 ]);
 
 const CAPABILITIES = Object.freeze({
+  "claude-opus-5-6": Object.freeze({
+    thinking: Object.freeze(["adaptive"]),
+    effort: Object.freeze(["low", "medium", "high", "xhigh", "max"]),
+  }),
   "claude-opus-5-5": Object.freeze({
     thinking: Object.freeze(["adaptive"]),
     effort: Object.freeze(["low", "medium", "high", "xhigh", "max"]),
