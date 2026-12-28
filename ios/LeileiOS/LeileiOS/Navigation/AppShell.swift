@@ -46,6 +46,7 @@ struct AppShell: View {
     @State private var sidebarSearchCenterY: CGFloat?
     @State private var sidebarDragTranslation: CGFloat = 0
     @State private var iPhoneFullViewport = CGSize.zero
+    @State private var iPhoneBottomSafeAreaInset: CGFloat = 0
 
     var body: some View {
         Group {
@@ -54,6 +55,12 @@ struct AppShell: View {
                     .background { rootWallpaperBackdrop }
             } else {
                 iPhoneLayout
+                    // Measured outside the layout, which ignores this inset.
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.safeAreaInsets.bottom
+                    } action: { inset in
+                        iPhoneBottomSafeAreaInset = inset
+                    }
             }
         }
         .environment(\.iMessageWallpaperVisible, isWallpaperChatVisible)
@@ -258,11 +265,15 @@ struct AppShell: View {
 
                     PageContainer(
                         selectedPage: selectedPage,
+                        bottomSafeAreaInset: iPhoneBottomSafeAreaInset,
                         diaryTarget: diaryTarget,
                         daySpaceTarget: daySpaceTarget,
                         universeTargetNodeID: universeTargetNodeID,
                         isDraftConversation: isDraftConversation,
                         draftConversationID: draftConversationID,
+                        onSelectPage: { page in
+                            selectedPage = page
+                        },
                         onDraftCommitted: {
                             isDraftConversation = false
                         },
@@ -448,6 +459,9 @@ struct AppShell: View {
                 universeTargetNodeID: universeTargetNodeID,
                 isDraftConversation: isDraftConversation,
                 draftConversationID: draftConversationID,
+                onSelectPage: { page in
+                    selectedPage = page
+                },
                 onDraftCommitted: {
                     isDraftConversation = false
                 },

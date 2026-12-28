@@ -168,21 +168,14 @@ struct ChatView: View {
                     .padding(.horizontal, ChatPresentationLayout.composerOuterHorizontal)
                     .padding(.top, ChatPresentationLayout.composerOuterTop)
                     .padding(.bottom, ChatPresentationLayout.composerOuterBottom)
-                    .offset(
-                        y: isSystemKeyboardVisible
-                            ? 0
-                            : ChatPresentationLayout.composerHiddenKeyboardPaintOffset
-                    )
             } else {
-                // Keep the requested 10pt visual lowering while the keyboard
-                // is hidden. Once it appears, use real layout padding so the
-                // input never paints into the keyboard boundary.
+                // Once the keyboard appears, extra padding keeps the input
+                // clear of the keyboard boundary.
                 chatComposer
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
                     .padding(.bottom, isSystemKeyboardVisible ? 12 : 8)
-                    .offset(y: isSystemKeyboardVisible ? 0 : 10)
             }
         }
         .sheet(isPresented: $isNativeCallPresented) {

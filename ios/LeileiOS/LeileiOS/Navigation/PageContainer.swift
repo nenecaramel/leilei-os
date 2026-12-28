@@ -17,13 +17,17 @@ struct PageContainer: View {
     @State private var showingClaudeUsage = false
     @State private var showingClaudeSessions = false
     @State private var showingTasks = false
+    @State private var isSystemKeyboardVisible = false
 
     let selectedPage: AppPage
+    /// Home-indicator room when the shell itself ignores the safe area.
+    var bottomSafeAreaInset: CGFloat = 0
     let diaryTarget: DiaryNavigationTarget?
     let daySpaceTarget: DaySpaceNavigationTarget?
     let universeTargetNodeID: String?
     let isDraftConversation: Bool
     let draftConversationID: UUID
+    let onSelectPage: (AppPage) -> Void
     let onDraftCommitted: () -> Void
     let onMenu: (() -> Void)?
     let onOpenConversation: () -> Void
@@ -35,52 +39,37 @@ struct PageContainer: View {
     let onUniverseTargetConsumed: () -> Void
 
     var body: some View {
-        // Single navigation and edge-background owner for all main pages.
-        // Universe extends its map beneath the transparent navigation bar.
-        NavigationStack {
-            pageContent
-            // NavigationStack has its own container surface. Clearing just
-            // .background below it is insufficient: the navigation canvas
-            // can hide the one wallpaper painted by AppShell.
-            .containerBackground(
-                iMessageWallpaperVisible ? Color.clear : pageBackground,
-                for: .navigation
-            )
-            .navigationTitle(selectedPage == .chat || selectedPage == .universe ? "" : pageTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if let onMenu {
-                        Button(action: onMenu) {
-                            CompactMenuIcon()
-                        }
-                        .reportingFloatingControlCenter(
-                            FloatingControlCenter.menu
-                        )
-                    }
-                }
+        // The bar sits below the page rather than in a safe-area inset, which
+        // does not reach a navigation stack's own bottom toolbar.
+        VStack(spacing: 0) {
+            pages
+                .overlay(alignment: .bottom) { pageEdgeFade }
 
-                if selectedPage == .universe {
-                    ToolbarItem(placement: .principal) {
-                        Text(pageTitle)
-                            .font(.headline)
-                    }
-                }
-
-                if selectedPage == .chat {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        conversationMenu
-                    }
-                }
+            if showsBottomBar {
+                BottomBar(selectedPage: selectedPage, onSelect: onSelectPage)
+                    .padding(.bottom, bottomSafeAreaInset)
             }
-            .toolbarBackground(.hidden, for: .navigationBar)
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: UIResponder.keyboardWillShowNotification
+            )
+        ) { _ in
+            isSystemKeyboardVisible = true
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: UIResponder.keyboardWillHideNotification
+            )
+        ) { _ in
+            isSystemKeyboardVisible = false
         }
         // Leave the navigation container transparent when the shell owns the
         // wallpaper. Every other page and the Original chat keep their prior
         // system background.
         .background {
             if !iMessageWallpaperVisible {
-                pageBackground.ignoresSafeArea()
+                pageBackground(for: selectedPage).ignoresSafeArea()
             }
         }
         .sheet(isPresented: $showingContext) {
@@ -162,6 +151,96 @@ struct PageContainer: View {
                 }
             )
         )
+    }
+
+    // The system container only keeps each bottom-bar page alive, so drafts and
+    // scroll positions survive a switch. BottomBar paints the visible control.
+    private var pages: some View {
+        TabView(selection: .constant(PageSlot(selectedPage))) {
+            ForEach(AppPage.bottomBarPages) { page in
+                Tab(value: PageSlot.bottomBar(page)) {
+                    navigationPage(page)
+                        .environment(\.pageIsSelected, page == selectedPage)
+                        .background { TransparentTabContainer() }
+                        .toolbarVisibility(.hidden, for: .tabBar)
+                }
+            }
+
+            Tab(value: PageSlot.sidebar) {
+                Group {
+                    if !selectedPage.isBottomBarPage {
+                        navigationPage(selectedPage)
+                    }
+                }
+                .toolbarVisibility(.hidden, for: .tabBar)
+            }
+        }
+    }
+
+    // Scrolling content ends at the bar, so soften that edge. The chat's gap
+    // below its composer is shorter, and a wallpaper has no color to fade to.
+    @ViewBuilder
+    private var pageEdgeFade: some View {
+        if showsBottomBar, !iMessageWallpaperVisible {
+            let background = pageBackground(for: selectedPage)
+            LinearGradient(
+                stops: [
+                    .init(color: background.opacity(0), location: 0),
+                    .init(color: background, location: 0.6),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: selectedPage == .chat ? 10 : 28)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private var showsBottomBar: Bool {
+        selectedPage.isBottomBarPage && !isSystemKeyboardVisible
+    }
+
+    // Single navigation and edge-background owner for each main page.
+    // Universe extends its map beneath the transparent navigation bar.
+    private func navigationPage(_ page: AppPage) -> some View {
+        NavigationStack {
+            pageContent(page)
+            // NavigationStack has its own container surface. Clearing just
+            // .background below it is insufficient: the navigation canvas
+            // can hide the one wallpaper painted by AppShell.
+            .containerBackground(
+                iMessageWallpaperVisible ? Color.clear : pageBackground(for: page),
+                for: .navigation
+            )
+            .navigationTitle(page == .chat || page == .universe ? "" : title(for: page))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    if let onMenu {
+                        Button(action: onMenu) {
+                            CompactMenuIcon()
+                        }
+                        .reportingFloatingControlCenter(
+                            FloatingControlCenter.menu
+                        )
+                    }
+                }
+
+                if page == .universe {
+                    ToolbarItem(placement: .principal) {
+                        Text(title(for: page))
+                            .font(.headline)
+                    }
+                }
+
+                if page == .chat {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        conversationMenu
+                    }
+                }
+            }
+            .toolbarBackground(.hidden, for: .navigationBar)
+        }
     }
 
     private var conversationMenu: some View {
@@ -258,8 +337,8 @@ struct PageContainer: View {
     }
 
     @ViewBuilder
-    private var pageContent: some View {
-        switch selectedPage {
+    private func pageContent(_ page: AppPage) -> some View {
+        switch page {
         case .chat:
             ChatView(
                 isDraftConversation: isDraftConversation,
@@ -290,6 +369,9 @@ struct PageContainer: View {
         case .mind:
             MindView()
 
+        case .book:
+            BookView()
+
         case .universe:
             UniverseView(
                 targetNodeID: universeTargetNodeID,
@@ -303,17 +385,17 @@ struct PageContainer: View {
         }
     }
 
-    private var pageBackground: Color {
-        if selectedPage == .universe {
+    private func pageBackground(for page: AppPage) -> Color {
+        if page == .universe {
             return UniversePalette.background
         }
 
         return LeileiUI.Color.pageBackground
     }
 
-    private var pageTitle: String {
-        guard selectedPage == .chat else {
-            return selectedPage.rawValue
+    private func title(for page: AppPage) -> String {
+        guard page == .chat else {
+            return page.rawValue
         }
         return activeConversationTitle
     }
@@ -363,6 +445,17 @@ struct PageContainer: View {
         guard let title else { return nil }
         let normalized = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return normalized.isEmpty ? nil : normalized
+    }
+}
+
+/// Bottom-bar pages keep their own slot. Sidebar pages share one and are
+/// rebuilt when opened, as before.
+private enum PageSlot: Hashable {
+    case bottomBar(AppPage)
+    case sidebar
+
+    init(_ page: AppPage) {
+        self = page.isBottomBarPage ? .bottomBar(page) : .sidebar
     }
 }
 

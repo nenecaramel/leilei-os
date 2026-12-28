@@ -93,8 +93,8 @@ test('iMessage uses a native safe-area inset with no opaque system bottom bar', 
   assert.match(placement, /ChatPresentationLayout\.composerOuterBottom/);
   assert.match(placement, /\.safeAreaInset\(edge: \.bottom, spacing: selectedChatTheme == \.iMessage \? 0 : nil\)/);
   assert.doesNotMatch(placement, /safeAreaBar|ToolbarItem|\.background\(|\.regularMaterial/);
-  assert.match(page, /if !iMessageWallpaperVisible \{\s*pageBackground\.ignoresSafeArea\(\)/);
-  assert.match(page, /\.containerBackground\(\s*iMessageWallpaperVisible \? Color\.clear : pageBackground,\s*for: \.navigation\s*\)/);
+  assert.match(page, /if !iMessageWallpaperVisible \{\s*pageBackground\(for: selectedPage\)\.ignoresSafeArea\(\)/);
+  assert.match(page, /\.containerBackground\(\s*iMessageWallpaperVisible \? Color\.clear : pageBackground\(for: page\),\s*for: \.navigation\s*\)/);
   assert.equal((chat.match(/\bChatComposer\(/g) ?? []).length, 1);
   for (const route of [
     'text: $messageText', 'model: $model', 'thinking: $thinking',
@@ -394,7 +394,7 @@ test('single fixed wallpaper is independent of keyboard/composer reflow', () => 
   assert.match(root, /\.ignoresSafeArea\(\.all\)/);
   assert.match(root, /\.environment\(\\\.iMessageWallpaperVisible, isWallpaperChatVisible\)/);
   assert.match(root, /shellWallpaperImage = IMessageWallpaper\.load\(\)/);
-  assert.match(page, /if !iMessageWallpaperVisible \{\s*pageBackground\.ignoresSafeArea\(\)/);
+  assert.match(page, /if !iMessageWallpaperVisible \{\s*pageBackground\(for: selectedPage\)\.ignoresSafeArea\(\)/);
   assert.match(chat, /if !iMessageWallpaperVisible \{\s*Color\(\.systemBackground\)/);
   assert.doesNotMatch(page, /Image\(uiImage: chatWallpaperImage\)/);
   assert.doesNotMatch(chat, /Image\(uiImage:/);
@@ -416,8 +416,8 @@ test('iMessage wallpaper and navigation compose in a single full-height sliding 
   assert.equal((iphone.match(/\.offset\(x: pageHorizontalOffset\)/g) ?? []).length, 1);
   assert.match(iphone, /\.clipShape\(SidebarRevealCardMask\(progress: revealProgress\)\)/);
   assert.match(iphone, /\.frame\(\s*width: fullViewport\.width,\s*height: fullViewport\.height,\s*alignment: \.topLeading\s*\)/);
-  assert.match(page, /iMessageWallpaperVisible \? Color\.clear : pageBackground/);
-  assert.match(page, /if !iMessageWallpaperVisible \{\s*pageBackground\.ignoresSafeArea\(\)/);
+  assert.match(page, /iMessageWallpaperVisible \? Color\.clear : pageBackground\(for: page\)/);
+  assert.match(page, /if !iMessageWallpaperVisible \{\s*pageBackground\(for: selectedPage\)\.ignoresSafeArea\(\)/);
   assert.match(chat, /if !iMessageWallpaperVisible \{\s*Color\(\.systemBackground\)/);
   assert.doesNotMatch(iphone.slice(0, composite), /rootWallpaperBackdrop\s*\.offset/);
   // The unrelated destructive trash icon uses Image(uiImage:); scope the wallpaper
@@ -612,7 +612,7 @@ test('keyboard changes chat height but not photo viewport, page mask, or iPad ba
   assert.match(shell, /rootWallpaperBackdrop: some View \{\s*if isWallpaperChatVisible, let shellWallpaperImage \{\s*GeometryReader/);
   assert.match(shell, /\.ignoresSafeArea\(\.all\)/);
   assert.match(chat, /\.safeAreaInset\(edge: \.bottom, spacing: selectedChatTheme == \.iMessage \? 0 : nil\)/);
-  assert.match(page, /iMessageWallpaperVisible \? Color\.clear : pageBackground/);
+  assert.match(page, /iMessageWallpaperVisible \? Color\.clear : pageBackground\(for: page\)/);
   assert.doesNotMatch(iphone, /\.ignoresSafeArea\(\.keyboard\)/);
   assert.equal((iphone.match(/\.offset\(x: pageHorizontalOffset\)/g) ?? []).length, 1);
 });
@@ -638,7 +638,7 @@ test('Original chat uses the same fixed-height canvas below keyboard without add
   // Original foreground colors, safe-area composer placement, and navigation
   // remain unchanged; only a matching full-screen system-color underlay is new.
   assert.match(chat, /if !iMessageWallpaperVisible \{\s*Color\(\.systemBackground\)\s*\.ignoresSafeArea\(\)/);
-  assert.match(page, /iMessageWallpaperVisible \? Color\.clear : pageBackground/);
+  assert.match(page, /iMessageWallpaperVisible \? Color\.clear : pageBackground\(for: page\)/);
   assert.match(chat, /\.safeAreaInset\(edge: \.bottom, spacing: selectedChatTheme == \.iMessage \? 0 : nil\)/);
   assert.match(shell, /iPadLayout\s*\.background \{ rootWallpaperBackdrop \}/);
 });

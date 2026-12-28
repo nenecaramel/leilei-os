@@ -109,7 +109,7 @@ test("Universe galaxy selector shares the map control row and native button styl
 
 test("Universe centers its title and extends only the map beneath floating navigation", () => {
   const container = readFileSync(new URL("../ios/LeileiOS/LeileiOS/Navigation/PageContainer.swift", import.meta.url), "utf8");
-  assert.match(container, /if selectedPage == \.universe \{\s*ToolbarItem\(placement: \.principal\)/);
+  assert.match(container, /if page == \.universe \{\s*ToolbarItem\(placement: \.principal\)/);
   assert.match(container, /toolbarBackground\(\.hidden, for: \.navigationBar\)/);
   const page = read("Universe/UniversePagePresentation.swift");
   assert.match(page, /activeGalaxyID: \$activeGalaxyID/);

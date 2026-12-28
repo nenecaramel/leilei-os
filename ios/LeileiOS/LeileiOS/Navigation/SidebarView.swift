@@ -26,8 +26,6 @@ struct SidebarView: View {
                             SidebarSection(
                                 title: nil,
                                 pages: [
-                                    .diary,
-                                    .mind,
                                     .daySpace,
                                     .universe
                                 ],

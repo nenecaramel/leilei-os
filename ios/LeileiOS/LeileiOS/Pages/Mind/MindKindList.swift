@@ -3,6 +3,7 @@ import Foundation
 
 struct MindMemoryListView: View {
     @EnvironmentObject private var appModel: AppModel
+    @Environment(\.pageIsSelected) private var pageIsSelected
 
     @State private var items: [MindProductItem] = []
     @State private var nextCursor: String?
@@ -137,6 +138,12 @@ struct MindMemoryListView: View {
             lastListTaskKey = taskKey
             listScrollPosition = nil
             await reload()
+        }
+        .onChange(of: pageIsSelected) { _, selected in
+            // Opening the page again picks up new memories. A reload returns
+            // only the first page, so keep a longer list that was read further.
+            guard selected, items.count <= 100 else { return }
+            Task { await reload(preservingContent: true) }
         }
         .sheet(isPresented: $dateFilterPresented) {
             MindDateFilter(selectedDate: selectedDate) { day in
