@@ -56,7 +56,6 @@ nonisolated struct BookDetour: Equatable, Sendable {
         self.progress = progress
     }
 
-    var percent: Int { Int(progress * 100) }
 
     /// Counts the landing and each page after it. True once it is no detour.
     mutating func moved() -> Bool {

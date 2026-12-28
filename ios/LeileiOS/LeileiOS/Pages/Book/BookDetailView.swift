@@ -84,6 +84,10 @@ struct BookDetailView: View {
                 }
             }
         }
+        // The shelf behind does not notice a number cleared from here.
+        .task(id: library.book(bookID)?.needsPageCount) {
+            await library.countMissingPages()
+        }
         .fullScreenCover(item: $reader, onDismiss: offerFinish) { entry in
             BookReaderView(bookID: bookID, highlight: entry.highlight, systemScheme: colorScheme)
         }
@@ -246,7 +250,7 @@ struct BookDetailView: View {
                             .lineSpacing(4)
                             .padding(.vertical, 2)
                     }
-                    if let place = place(of: highlight) {
+                    if let place = place(of: highlight, in: book) {
                         Text(place)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -281,11 +285,10 @@ struct BookDetailView: View {
         return marked
     }
 
-    private func place(of highlight: BookHighlight) -> String? {
+    private func place(of highlight: BookHighlight, in book: Book) -> String? {
         if let page = highlight.page { return "p. \(page)" }
         guard let anchor = highlight.anchor else { return nil }
-        let percent = anchor.progress.map { "\(Int($0 * 100))%" }
-        return [anchor.chapter, percent].compactMap(\.self).joined(separator: " · ")
+        return [anchor.chapter, anchor.progress.map { book.place(at: $0) }].compactMap(\.self).joined(separator: " · ")
     }
 
     private func offerFinish() {

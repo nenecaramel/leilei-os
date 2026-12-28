@@ -28,6 +28,23 @@ enum BookFile {
         guard !publication.isRestricted else { throw BookFileError.protected }
         return publication
     }
+
+    /// Nil when it was interrupted, so that no half count is kept.
+    @concurrent
+    nonisolated static func pageCount(of publication: Publication) async -> Int? {
+        let isFixed = publication.metadata.layout == .fixed
+        var count = BookPageCount(
+            stated: publication.metadata.numberOfPages ?? (isFixed ? publication.readingOrder.count : nil),
+            labels: publication.pageList.compactMap(\.title)
+        )
+        if count.needsText {
+            for link in publication.readingOrder {
+                guard !Task.isCancelled else { return nil }
+                count.add((try? await publication.get(link)?.read().get()) ?? Data())
+            }
+        }
+        return Task.isCancelled ? nil : count.total
+    }
 }
 
 extension BookLibrary {
@@ -50,7 +67,21 @@ extension BookLibrary {
         let name = title.isEmpty ? url.deletingPathExtension().lastPathComponent : title
         var entry = id.flatMap(book) ?? bookWithoutFile(titled: name) ?? Book(title: name)
         if entry.author.isEmpty { entry.author = authors }
+        if entry.pageCount == nil { entry.pageCount = await BookFile.pageCount(of: publication) }
         entry.isSample = false
         try save(entry, cover: entry.coverFilename == nil ? cover : nil, epub: url)
+    }
+
+    /// For books imported before pages were counted, or with the number cleared.
+    func countMissingPages() async {
+        for book in books where book.needsPageCount {
+            guard let url = epubURL(for: book),
+                  let publication = try? await BookFile.open(url),
+                  let count = await BookFile.pageCount(of: publication)
+            else { continue }
+            try? update(book.id) {
+                if $0.needsPageCount { $0.pageCount = count }
+            }
+        }
     }
 }

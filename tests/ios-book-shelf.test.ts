@@ -7,7 +7,7 @@ import test from "node:test";
 import { swiftc, swiftUnavailable } from "./helpers/swift-toolchain.js";
 
 const root = "ios/LeileiOS/LeileiOS/Pages/";
-const logic = ["BookModels", "BookShelf", "BookSpine", "BookSpineText", "BookLibrary", "BookSamples", "Reader/BookReaderSettings"]
+const logic = ["BookModels", "BookShelf", "BookSpine", "BookSpineText", "BookLibrary", "BookSamples", "Reader/BookReaderSettings", "Reader/BookPageCount"]
   .map((name) => `${root}Book/${name}.swift`);
 
 test("book sections, row packing, generated spines and on-device storage", { skip: swiftUnavailable, timeout: 180_000 }, (t) => {

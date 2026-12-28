@@ -31,6 +31,7 @@ struct Checks {
         try olderShelf()
         try readerSettings()
         detours()
+        pageCounts()
         print("Book shelf PASS")
     }
 
@@ -357,6 +358,47 @@ struct Checks {
         check(!detour.moved(), "landing")
         check(!detour.moved() && !detour.moved(), "a look around")
         check(detour.moved(), "reading went on")
-        check(detour.percent == 32, "names the page it returns to")
+        check(detour.progress == 0.32, "remembers the page it returns to")
+    }
+
+    static func pageCounts() {
+        func pages(_ files: [String], labels: [String] = [], stated: Int? = nil) -> Int {
+            var count = BookPageCount(stated: stated, labels: labels)
+            files.forEach { count.add(Data($0.utf8)) }
+            return count.total
+        }
+        func html(_ text: String) -> String {
+            "<html><head><title>\(text)</title></head><body class=\"b\"><p>\(text)</p></body></html>"
+        }
+        let chinese = String(repeating: "雨", count: 5000)
+        let english = String(repeating: "rain ", count: 3000)
+        check(pages([html(chinese)]) == 10, "Chinese text")
+        check(pages([html(english)]) == 8, "English text")
+        // Neither markup nor indents take up a page.
+        check(pages([html(String(repeating: "<span class=\"kindle-long-name\">\u{3000}\u{3000}雨</span>\n", count: 5000))]) == 10, "markup")
+        // Covers, pictures and chapters each start on a page of their own.
+        check(pages([html(""), html("<img src=\"a.jpg\"/>"), html("短")]) == 3, "a page each")
+        check(pages([]) == 1, "never none")
+
+        // The paper edition's own numbers win over an estimate.
+        check(pages([html(chinese)], labels: ["i", "ii", "1", "2", "191", "Cover"]) == 191, "printed page numbers")
+        check(pages([html(chinese)], labels: ["i", "ii"]) == 10, "no usable numbers")
+        check(pages([html(chinese)], labels: ["190"], stated: 200) == 200, "stated by the book")
+        check(pages([html(chinese)], stated: 0) == 10, "nothing stated")
+
+        // Pages and percent describe the same place.
+        var entry = book("活着", .reading, pages: 191)
+        check(entry.page(at: 0) == 1 && entry.page(at: 0.5) == 96, "page from progress")
+        check(entry.page(at: 0.9999) == 191 && entry.page(at: 1) == 191, "last page")
+        check(entry.place(at: 0.5) == "p. 96", "named by page")
+        entry.pageCount = nil
+        check(entry.page(at: 0.5) == nil && entry.place(at: 0.5) == "50%", "named by percent")
+
+        // Only books with a file and no number yet are counted.
+        check(!entry.needsPageCount, "no file")
+        entry.reading = BookReading(filename: "x")
+        check(entry.needsPageCount, "imported before pages were counted")
+        entry.pageCount = 191
+        check(!entry.needsPageCount, "a number typed in stays")
     }
 }

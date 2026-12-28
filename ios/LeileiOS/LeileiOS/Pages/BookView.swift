@@ -58,6 +58,9 @@ struct BookView: View {
                 }
             }
             .task { library.load() }
+            .task(id: library.books.filter(\.needsPageCount).map(\.id)) {
+                await library.countMissingPages()
+            }
             .navigationDestination(for: Book.ID.self) { id in
                 BookDetailView(bookID: id)
             }
