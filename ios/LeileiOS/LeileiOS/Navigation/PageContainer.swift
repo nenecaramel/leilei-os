@@ -17,11 +17,8 @@ struct PageContainer: View {
     @State private var showingClaudeUsage = false
     @State private var showingClaudeSessions = false
     @State private var showingTasks = false
-    @State private var isSystemKeyboardVisible = false
 
     let selectedPage: AppPage
-    /// Home-indicator room when the shell itself ignores the safe area.
-    var bottomSafeAreaInset: CGFloat = 0
     let diaryTarget: DiaryNavigationTarget?
     let daySpaceTarget: DaySpaceNavigationTarget?
     let universeTargetNodeID: String?
@@ -39,34 +36,19 @@ struct PageContainer: View {
     let onUniverseTargetConsumed: () -> Void
 
     var body: some View {
-        // The bar floats over pages of constant size. Each page makes room for
-        // it: resizing the chat's container while the keyboard opens would
-        // throw its transcript to another position.
-        ZStack(alignment: .bottom) {
-            pages
+        // Bar and pages keep one size and place whatever the keyboard does; it
+        // simply covers the bar. Only the page being typed in reacts to it.
+        GeometryReader { geometry in
+            ZStack(alignment: .bottom) {
+                pages(homeInset: geometry.safeAreaInsets.bottom)
 
-            if showsBottomBar {
-                BottomBar(selectedPage: selectedPage, onSelect: onSelectPage)
-                    .padding(.bottom, bottomSafeAreaInset)
-                    .transition(.identity)
+                if selectedPage.isBottomBarPage {
+                    BottomBar(selectedPage: selectedPage, onSelect: onSelectPage)
+                        .transition(.identity)
+                }
             }
         }
-        // Without animation: this container shrinks with the keyboard, so a
-        // bar fading out would ride up over the transcript.
-        .onReceive(
-            NotificationCenter.default.publisher(
-                for: UIResponder.keyboardWillShowNotification
-            )
-        ) { _ in
-            isSystemKeyboardVisible = true
-        }
-        .onReceive(
-            NotificationCenter.default.publisher(
-                for: UIResponder.keyboardWillHideNotification
-            )
-        ) { _ in
-            isSystemKeyboardVisible = false
-        }
+        .ignoresSafeArea(.keyboard)
         // Leave the navigation container transparent when the shell owns the
         // wallpaper. Every other page and the Original chat keep their prior
         // system background.
@@ -158,14 +140,14 @@ struct PageContainer: View {
 
     // The system container only keeps each bottom-bar page alive, so drafts and
     // scroll positions survive a switch. BottomBar paints the visible control.
-    private var pages: some View {
+    private func pages(homeInset: CGFloat) -> some View {
         TabView(selection: .constant(PageSlot(selectedPage))) {
             ForEach(AppPage.bottomBarPages) { page in
                 Tab(value: PageSlot.bottomBar(page)) {
                     navigationPage(page)
                         .environment(\.pageIsSelected, page == selectedPage)
-                        .environment(\.bottomBarClearance, BottomBar.height)
-                        .environment(\.bottomBarIsShown, showsBottomBar)
+                        .environment(\.bottomBarTop, homeInset + BottomBar.height)
+                        .environment(\.homeInset, homeInset)
                         .padding(.bottom, pageBottomPadding(page))
                         .background { BareTabContainer() }
                         .toolbarVisibility(.hidden, for: .tabBar)
@@ -191,12 +173,8 @@ struct PageContainer: View {
     // The chat's own composer inset makes its room. The other pages end above
     // the bar so that their system search toolbar rests on it.
     private func pageBottomPadding(_ page: AppPage) -> CGFloat {
-        guard page != .chat, !isSystemKeyboardVisible else { return 0 }
+        guard page != .chat else { return 0 }
         return BottomBar.height + BottomBar.contentGap - BottomBar.systemToolbarMargin
-    }
-
-    private var showsBottomBar: Bool {
-        selectedPage.isBottomBarPage && !isSystemKeyboardVisible
     }
 
     // Single navigation and edge-background owner for each main page.
@@ -339,11 +317,11 @@ struct PageContainer: View {
     private func pageContent(_ page: AppPage) -> some View {
         switch page {
         case .chat:
-            ChatView(
+            KeyboardFollowing(content: ChatView(
                 isDraftConversation: isDraftConversation,
                 draftConversationID: draftConversationID,
                 onDraftCommitted: onDraftCommitted
-            )
+            ))
 
         case .globalSearch:
             GlobalSearchView(

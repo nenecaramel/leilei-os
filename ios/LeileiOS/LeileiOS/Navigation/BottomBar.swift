@@ -84,23 +84,12 @@ struct BottomBar: View {
     }
 }
 
-extension Animation {
-    /// Moves alongside the system keyboard, so that trading the bar's room for
-    /// the keyboard never pushes the composer the other way first.
-    static func keyboard(_ notification: Notification) -> Animation {
-        let duration = notification.userInfo?[
-            UIResponder.keyboardAnimationDurationUserInfoKey
-        ] as? Double
-        return .smooth(duration: duration ?? 0.25)
-    }
-}
-
-private struct BottomBarClearanceKey: EnvironmentKey {
+private struct BottomBarTopKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
 
-private struct BottomBarIsShownKey: EnvironmentKey {
-    static let defaultValue = false
+private struct HomeInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
 }
 
 private struct PageIsSelectedKey: EnvironmentKey {
@@ -108,16 +97,16 @@ private struct PageIsSelectedKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// Room the chat composer leaves for the bar while the keyboard is hidden.
-    var bottomBarClearance: CGFloat {
-        get { self[BottomBarClearanceKey.self] }
-        set { self[BottomBarClearanceKey.self] = newValue }
+    /// The bar's upper edge above the screen's bottom; zero without a bar.
+    var bottomBarTop: CGFloat {
+        get { self[BottomBarTopKey.self] }
+        set { self[BottomBarTopKey.self] = newValue }
     }
 
-    /// False without a bar, or while the keyboard replaces it.
-    var bottomBarIsShown: Bool {
-        get { self[BottomBarIsShownKey.self] }
-        set { self[BottomBarIsShownKey.self] = newValue }
+    /// The bottom safe area without a keyboard.
+    var homeInset: CGFloat {
+        get { self[HomeInsetKey.self] }
+        set { self[HomeInsetKey.self] = newValue }
     }
 
     /// False while a bottom-bar page stays alive behind another page.
@@ -171,7 +160,9 @@ extension View {
 }
 
 private struct PageBottomDissolve: ViewModifier {
-    @Environment(\.bottomBarIsShown) private var bottomBarIsShown
+    @Environment(\.bottomBarTop) private var bottomBarTop
+
+    private var bottomBarIsShown: Bool { bottomBarTop > 0 }
 
     let empty: CGFloat
     var endMargin: CGFloat = 0
