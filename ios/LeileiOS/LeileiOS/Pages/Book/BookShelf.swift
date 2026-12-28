@@ -8,7 +8,7 @@ nonisolated struct BookShelfSection: Identifiable, Equatable {
 }
 
 nonisolated enum BookShelf {
-    /// Reading first, then finished books by year, then the wish list.
+    /// Reading first, then the wish list, then finished books by year.
     static func sections(
         _ books: [Book],
         filter: BookStatus?,
@@ -23,6 +23,9 @@ nonisolated enum BookShelf {
         var sections: [BookShelfSection] = []
         if filter == nil || filter == .reading {
             sections.append(.init(title: BookStatus.reading.title, books: added(.reading)))
+        }
+        if filter == nil || filter == .want {
+            sections.append(.init(title: BookStatus.want.title, books: added(.want)))
         }
         if filter == nil || filter == .finished {
             let finished = books.filter { $0.status == .finished }
@@ -41,9 +44,6 @@ nonisolated enum BookShelf {
                     books: added(.finished).filter { $0.finishedAt == nil }
                 )
             )
-        }
-        if filter == nil || filter == .want {
-            sections.append(.init(title: BookStatus.want.title, books: added(.want)))
         }
         return sections.filter { !$0.books.isEmpty }
     }

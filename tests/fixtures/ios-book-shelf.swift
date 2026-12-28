@@ -47,8 +47,9 @@ struct Checks {
             book("now", .reading),
         ]
         let all = BookShelf.sections(books, filter: nil, calendar: utc)
-        check(all.map(\.title) == ["Reading", "2026", "2025", "Finished", "Want to Read"], "section order")
-        check(all[1].books.map(\.title) == ["newest", "new"], "latest finish first")
+        check(all.map(\.title) == ["Reading", "Want to Read", "2026", "2025", "Finished"], "section order")
+        check(BookStatus.allCases == [.reading, .want, .finished], "filters follow the shelf")
+        check(all[2].books.map(\.title) == ["newest", "new"], "latest finish first")
         let finished = BookShelf.sections(books, filter: .finished, calendar: utc)
         check(finished.flatMap(\.books).count == 4, "filter")
         check(BookShelf.sections([], filter: nil, calendar: utc).isEmpty, "no empty sections")
