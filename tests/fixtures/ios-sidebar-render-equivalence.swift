@@ -47,9 +47,10 @@ struct SidebarEquivalenceChecks {
             NativeLiveConversationSummary(id: "00000000-0000-0000-0000-000000000002", title: "Another conversation", currentHeadMessageId: nil, createdAt: "2026-10-05", updatedAt: "2026-10-05")
         ]
         var cases = 0
+        let expectedFrames = 18
         for width in [300, 280] {
             for dark in [false, true] {
-                for page in [AppPage.diary, .daySpace, .mind, .universe, .chat] {
+                for page in [AppPage.daySpace, .universe, .chat] {
                     let baseline = sample(AnyView(BaselineSidebarView(
                         selectedPage: .constant(page), menuButtonCenterY: nil,
                         onNewSession: {}, newSessionEnabled: true, conversations: conversations,
@@ -69,7 +70,7 @@ struct SidebarEquivalenceChecks {
                     ))
                     #endif
                     let current = sample(currentView, scene: scene, width: width, dark: dark)
-                    precondition(baseline.frames.count == 24, "all critical frame anchors must be measured: \(baseline.frames.keys.sorted())")
+                    precondition(baseline.frames.count == expectedFrames, "all critical frame anchors must be measured: \(baseline.frames.keys.sorted())")
                     for name in baseline.frames.keys.sorted() {
                         precondition(baseline.frames[name] == current.frames[name],
                             "frame mismatch \(name): baseline=\(String(describing: baseline.frames[name])) current=\(String(describing: current.frames[name]))")
@@ -85,12 +86,12 @@ struct SidebarEquivalenceChecks {
                     precondition(rejected.frames != baseline.frames && pixelDifferences(baseline, rejected).staticPixels > 0,
                         "comparator must reject the former unified-gutter version")
                     cases += 1
-                    print("width=\(width) dark=\(dark) page=\(page.id): 24 exact frames; static pixels=0; system glass pixels=\(differences.glassPixels); rejected gutter detected")
+                    print("width=\(width) dark=\(dark) page=\(page.id): \(expectedFrames) exact frames; static pixels=0; system glass pixels=\(differences.glassPixels); rejected gutter detected")
                     fflush(stdout)
                 }
             }
         }
-        print("Sidebar render equivalence PASS: \(cases) cases / \(cases * 24) exact frame comparisons")
+        print("Sidebar render equivalence PASS: \(cases) cases / \(cases * expectedFrames) exact frame comparisons")
         fflush(stdout)
     }
 

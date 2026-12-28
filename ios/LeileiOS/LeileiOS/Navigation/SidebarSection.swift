@@ -54,12 +54,8 @@ struct SidebarSection: View {
 private extension AppPage {
     var sidebarSystemImage: String {
         switch self {
-        case .diary:
-            return "book.closed"
         case .daySpace:
             return "calendar"
-        case .mind:
-            return "circle.dotted.circle"
         case .universe:
             return "sparkles"
         default:

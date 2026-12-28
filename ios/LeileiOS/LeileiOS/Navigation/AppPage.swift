@@ -6,6 +6,7 @@ enum AppPage: String, Identifiable {
     case daySpace = "Day Space"
     case conversations = "Conversations"
     case mind = "Mind"
+    case book = "Book"
     case universe = "Universe"
 
     case globalSearch = "Global Search"

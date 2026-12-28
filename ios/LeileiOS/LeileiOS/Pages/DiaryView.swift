@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DiaryView: View {
     @EnvironmentObject private var appModel: AppModel
+    @Environment(\.pageIsSelected) private var pageIsSelected
 
     let target: DiaryNavigationTarget?
     let onTargetConsumed: () -> Void
@@ -198,6 +199,12 @@ struct DiaryView: View {
             // Back navigation must not rebuild an already loaded list.
             if case .loaded = state { return }
             await loadDiary()
+        }
+        .onChange(of: pageIsSelected) { _, selected in
+            // The page stays alive behind the others; pick up new entries
+            // when it is opened again, without losing the reader's place.
+            guard selected, case .loaded = state else { return }
+            Task { await loadDiary(preservingContent: true) }
         }
         .task(id: target) {
             guard let target else {

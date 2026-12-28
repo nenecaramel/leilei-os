@@ -29,7 +29,6 @@ enum ChatPresentationLayout {
     static let composerOuterHorizontal: CGFloat = 12
     static let composerOuterTop: CGFloat = 18
     static let composerOuterBottom: CGFloat = 10
-    static let composerHiddenKeyboardPaintOffset: CGFloat = 10
     static let composerHorizontalInset: CGFloat = 16
     static let composerTopInset: CGFloat = 15
     static let composerBottomInset: CGFloat = 12

@@ -20,6 +20,7 @@ test("iOS main navigation exposes only reachable product pages", () => {
     "daySpace",
     "conversations",
     "mind",
+    "book",
     "universe",
     "globalSearch",
   ]);
@@ -35,7 +36,7 @@ test("iOS main navigation exposes only reachable product pages", () => {
     navigationRoot + "PageContainer.swift",
     "utf8",
   );
-  assert.match(container, /switch selectedPage/);
+  assert.match(container, /switch page \{/);
   assert.doesNotMatch(container, /PlaceholderPage/);
 
   assert.equal(
@@ -45,6 +46,43 @@ test("iOS main navigation exposes only reachable product pages", () => {
   assert.equal(
     existsSync(pagesRoot + "PlaceholderPage.swift"),
     false,
+  );
+});
+
+test("iOS bottom bar and sidebar split the main pages between them", () => {
+  const bar = readFileSync(navigationRoot + "BottomBar.swift", "utf8");
+  assert.match(
+    bar,
+    /static let bottomBarPages: \[AppPage\] = \[\.chat, \.mind, \.book, \.diary\]/,
+  );
+
+  const sidebar = readFileSync(navigationRoot + "SidebarView.swift", "utf8");
+  const sidebarPages = /pages: \[([^\]]*)\]/.exec(sidebar)?.[1]
+    ?.match(/\.\w+/g);
+  assert.deepEqual(sidebarPages, [".daySpace", ".universe"]);
+
+  const container = readFileSync(navigationRoot + "PageContainer.swift", "utf8");
+  assert.match(container, /BottomBar\(selectedPage: selectedPage, onSelect: onSelectPage\)/);
+  const shell = readFileSync(navigationRoot + "AppShell.swift", "utf8");
+  assert.equal(
+    shell.match(/onSelectPage: \{ page in\s*selectedPage = page\s*\}/g)?.length,
+    2,
+    "iPhone and iPad both route the bar to the page owner",
+  );
+});
+
+test("pages kept alive behind the bottom bar refresh when they are opened again", () => {
+  const container = readFileSync(navigationRoot + "PageContainer.swift", "utf8");
+  assert.match(container, /\.environment\(\\\.pageIsSelected, page == selectedPage\)/);
+  const diary = readFileSync(pagesRoot + "DiaryView.swift", "utf8");
+  assert.match(
+    diary,
+    /\.onChange\(of: pageIsSelected\)[\s\S]*?guard selected, case \.loaded = state else \{ return \}\s*Task \{ await loadDiary\(preservingContent: true\) \}/,
+  );
+  const mind = readFileSync(pagesRoot + "Mind/MindKindList.swift", "utf8");
+  assert.match(
+    mind,
+    /\.onChange\(of: pageIsSelected\)[\s\S]*?guard selected, items\.count <= 100 else \{ return \}\s*Task \{ await reload\(preservingContent: true\) \}/,
   );
 });
 
