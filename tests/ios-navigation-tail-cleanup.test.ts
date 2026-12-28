@@ -71,6 +71,16 @@ test("iOS bottom bar and sidebar split the main pages between them", () => {
   );
 });
 
+test("the bottom bar never resizes the chat while the keyboard opens", () => {
+  const container = readFileSync(navigationRoot + "PageContainer.swift", "utf8");
+  const body = container.slice(container.indexOf("var body: some View {"), container.indexOf(".onReceive("));
+  assert.match(body, /ZStack\(alignment: \.bottom\) \{\s*pages\s*if showsBottomBar/);
+  assert.match(container, /guard page != \.chat, !isSystemKeyboardVisible else \{ return 0 \}/);
+  const chat = readFileSync("ios/LeileiOS/LeileiOS/Chat/ChatView.swift", "utf8");
+  assert.equal(chat.match(/\.padding\(\.bottom, composerBarClearance\)/g)?.length, 2, "both themes make room in the composer inset");
+  assert.match(chat, /isComposerFocused: isComposerFocused/);
+});
+
 test("pages kept alive behind the bottom bar refresh when they are opened again", () => {
   const container = readFileSync(navigationRoot + "PageContainer.swift", "utf8");
   assert.match(container, /\.environment\(\\\.pageIsSelected, page == selectedPage\)/);
