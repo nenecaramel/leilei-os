@@ -126,6 +126,11 @@ struct NativeLiveMessageSurface: View {
                     ? .bottom : nil,
                 for: .sizeChanges
             )
+            // The anchor only holds a transcript that was positioned at its end.
+            .onChange(of: isComposerFocused) {
+                guard scrollState.shouldFollowContent else { return }
+                scrollPosition.scrollTo(edge: .bottom)
+            }
             .onReceive(
                 NotificationCenter.default.publisher(
                     for: UIResponder.keyboardDidShowNotification
