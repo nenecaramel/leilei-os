@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 extension BookLibrary {
     static let shared = BookLibrary(
@@ -12,6 +13,8 @@ struct BookView: View {
 
     @State private var filter: BookStatus?
     @State private var addPresented = false
+    @State private var importPresented = false
+    @State private var isImporting = false
     @State private var shelfWidth: CGFloat = 0
     @State private var errorMessage: String?
 
@@ -35,12 +38,22 @@ struct BookView: View {
                     .accessibilityLabel(showsCovers ? "Show Spines" : "Show Covers")
                     .disabled(library.books.isEmpty)
 
-                    Button {
-                        addPresented = true
+                    Menu {
+                        Button("Import EPUB", systemImage: "square.and.arrow.down") {
+                            importPresented = true
+                        }
+                        .disabled(isImporting)
+                        Button("New Book", systemImage: "pencil") {
+                            addPresented = true
+                        }
                     } label: {
-                        Image(systemName: "plus")
+                        if isImporting {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "plus")
+                        }
                     }
-                    .accessibilityLabel("New Book")
+                    .accessibilityLabel("Add Book")
                     .disabled(library.state != .ready)
                 }
             }
@@ -50,6 +63,13 @@ struct BookView: View {
             }
             .sheet(isPresented: $addPresented) {
                 BookEditorSheet(book: nil)
+            }
+            .fileImporter(
+                isPresented: $importPresented,
+                allowedContentTypes: [.epub],
+                allowsMultipleSelection: true
+            ) { result in
+                addFiles(result)
             }
             .appFailureAlert(
                 message: errorMessage ?? "The bookshelf could not be saved.",
@@ -195,15 +215,38 @@ struct BookView: View {
                                 BookSpineView(book: book, coverURL: library.coverURL(for: book))
                             }
                             .buttonStyle(PulledBookButtonStyle())
+                            .accessibilityValue(book.shelfPercent.map { "\($0)%" } ?? "")
                         }
                     }
                     .padding(.horizontal, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                     ShelfBoard()
+
+                    if books[row].contains(where: { $0.shelfPercent != nil }) {
+                        shelfLabels(books[row], spacing: spacing)
+                    }
                 }
             }
         }
+    }
+
+    /// How far each book on the board has been read, right under its spine.
+    private func shelfLabels(_ books: ArraySlice<Book>, spacing: Double) -> some View {
+        HStack(spacing: spacing) {
+            ForEach(books) { book in
+                Text(book.shelfPercent.map { "\($0)%" } ?? "")
+                    .font(.system(size: 10))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .frame(width: BookSpine(book).width)
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityHidden(true)
     }
 
     private func covers(_ books: [Book]) -> some View {
@@ -214,10 +257,40 @@ struct BookView: View {
         ) {
             ForEach(books) { book in
                 NavigationLink(value: book.id) {
-                    BookCoverView(book: book, coverURL: library.coverURL(for: book))
+                    VStack(spacing: 6) {
+                        BookCoverView(book: book, coverURL: library.coverURL(for: book))
+                        if let percent = book.shelfPercent {
+                            Text("\(percent)%")
+                                .font(.system(size: 11))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
                 .buttonStyle(PulledBookButtonStyle())
                 .accessibilityLabel(book.title)
+                .accessibilityValue(book.shelfPercent.map { "\($0)%" } ?? "")
+            }
+        }
+    }
+
+    /// One bad file does not stop the others.
+    private func addFiles(_ result: Result<[URL], Error>) {
+        isImporting = true
+        Task {
+            defer { isImporting = false }
+            do {
+                var failures: [String] = []
+                for url in try result.get() {
+                    do {
+                        try await library.importEPUB(from: url)
+                    } catch {
+                        failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+                    }
+                }
+                if !failures.isEmpty { errorMessage = failures.joined(separator: "\n") }
+            } catch {
+                errorMessage = error.localizedDescription
             }
         }
     }

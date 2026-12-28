@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { swiftc, swiftUnavailable } from "./helpers/swift-toolchain.js";
 
 const root = "ios/LeileiOS/LeileiOS/Pages/";
-const logic = ["BookModels", "BookShelf", "BookSpine", "BookSpineText", "BookLibrary", "BookSamples"]
+const logic = ["BookModels", "BookShelf", "BookSpine", "BookSpineText", "BookLibrary", "BookSamples", "Reader/BookReaderSettings"]
   .map((name) => `${root}Book/${name}.swift`);
 
 test("book sections, row packing, generated spines and on-device storage", { skip: swiftUnavailable, timeout: 180_000 }, (t) => {
@@ -32,6 +32,18 @@ test("the Book page reads and writes the one on-device library", () => {
   assert.match(page, /BookDetailView\(bookID:/);
   assert.match(page, /BookEditorSheet\(/);
   for (const file of logic) {
-    assert.doesNotMatch(readFileSync(file, "utf8"), /import (SwiftUI|UIKit)/, file);
+    assert.doesNotMatch(readFileSync(file, "utf8"), /import (SwiftUI|UIKit|Readium)/, file);
   }
+});
+
+test("the reader saves its place and highlights in the same library", () => {
+  const session = readFileSync(root + "Book/Reader/BookReaderSession.swift", "utf8");
+  assert.match(session, /BookLibrary\.shared/);
+  assert.match(session, /recordPosition\(/);
+  assert.match(session, /saveHighlight\(/);
+  // The book library must stay usable without the reading engine.
+  const users = readdirSync(root, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".swift"))
+    .filter((name) => /import Readium/.test(readFileSync(join(root, name), "utf8")));
+  assert.deepEqual(users.sort(), ["Book/Reader/BookFile.swift", "Book/Reader/BookReaderSession.swift"]);
 });

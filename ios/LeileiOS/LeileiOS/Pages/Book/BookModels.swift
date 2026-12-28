@@ -21,6 +21,39 @@ nonisolated struct BookHighlight: Codable, Identifiable, Equatable, Sendable {
     var text: String
     var page: Int?
     var createdAt = Date.now
+    // Shelves saved before the reader existed lack everything below, and a
+    // missing key fails to decode unless the property is optional.
+    var note: String?
+    var color: BookHighlightColor?
+    /// Where the text sits in the book. Hand-written highlights have none.
+    var anchor: BookAnchor?
+}
+
+nonisolated enum BookHighlightColor: String, Codable, CaseIterable, Identifiable, Sendable {
+    case yellow
+    case green
+    case blue
+    case pink
+
+    var id: String { rawValue }
+}
+
+nonisolated struct BookAnchor: Codable, Equatable, Sendable {
+    /// The reader's own location format, kept as it was given.
+    var locator: String
+    var chapter: String?
+    /// Position in the whole book, from 0 to 1.
+    var progress: Double?
+}
+
+/// The book file and how far it has been read.
+nonisolated struct BookReading: Codable, Equatable, Sendable {
+    var filename: String
+    var locator: String?
+    var progress = 0.0
+
+    /// Reaches 100 only on the last page.
+    var percent: Int { Int(progress * 100) }
 }
 
 nonisolated struct Book: Codable, Identifiable, Equatable, Sendable {
@@ -39,6 +72,37 @@ nonisolated struct Book: Codable, Identifiable, Equatable, Sendable {
     /// Colors taken from the cover. Books without one get a built-in palette.
     var palette: BookPalette?
     var isSample = false
+    /// Nil for a book without a file. Optional for older shelves, as above.
+    var reading: BookReading?
+
+    /// Opening a book from the wish list means reading has begun.
+    mutating func startReading() {
+        if status == .want { status = .reading }
+    }
+
+    mutating func recordPosition(_ locator: String, progress: Double) {
+        guard progress.isFinite else { return }
+        reading?.locator = locator
+        reading?.progress = min(max(progress, 0), 1)
+    }
+
+    mutating func saveHighlight(_ highlight: BookHighlight) {
+        if let index = highlights.firstIndex(where: { $0.id == highlight.id }) {
+            highlights[index] = highlight
+        } else {
+            highlights.append(highlight)
+        }
+    }
+
+    /// Shown on the shelf while the book is being read in the app.
+    var shelfPercent: Int? { status == .reading ? reading?.percent : nil }
+
+    /// Follows the book; highlights without a place in it come last.
+    var highlightsInReadingOrder: [BookHighlight] {
+        highlights.sorted {
+            ($0.anchor?.progress ?? 2, $0.createdAt) < ($1.anchor?.progress ?? 2, $1.createdAt)
+        }
+    }
 
     mutating func setStatus(_ next: BookStatus, now: Date = .now) {
         status = next
