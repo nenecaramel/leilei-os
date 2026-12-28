@@ -263,7 +263,7 @@ test('a single local wallpaper serves every iMessage conversation without changi
   assert.match(shell, /\.task\(id: wallpaperRevision\) \{\s*shellWallpaperImage = IMessageWallpaper\.load\(\)/);
   assert.equal((shell.match(/Image\(uiImage: image\)/g) ?? []).length, 1);
   assert.match(shell, /\.ignoresSafeArea\(\.all\)/);
-  assert.match(shell, /\.environment\(\\\.iMessageWallpaperVisible, isWallpaperChatVisible\)/);
+  assert.match(shell, /wallpaperVisible: isWallpaperChatVisible/);
   assert.doesNotMatch(page, /Image\(uiImage: chatWallpaperImage\)|wallpaperRevision|chatWallpaperImage|IMessageWallpaper\.load/);
   assert.doesNotMatch(chat, /Image\(uiImage:|wallpaperRevision|wallpaperImage|IMessageWallpaper\.load/);
   assert.match(chat, /if !iMessageWallpaperVisible \{\s*Color\(\.systemBackground\)/);
@@ -287,7 +287,7 @@ test('only wallpaper-backed iMessage process headers get contrasting white label
   assert.match(theme, /static let defaultValue = false/);
   assert.match(theme, /var iMessageWallpaperVisible: Bool/);
   const shell = read('Navigation/AppShell.swift');
-  assert.match(shell, /\.environment\(\\\.iMessageWallpaperVisible, isWallpaperChatVisible\)/);
+  assert.match(shell, /wallpaperVisible: isWallpaperChatVisible/);
 
   for (const file of [thinking, activity]) {
     assert.match(file, /@Environment\(\\\.iMessageWallpaperVisible\) private var iMessageWallpaperVisible/);
@@ -342,7 +342,7 @@ test('wallpaper-backed Tool and Tool result switch to their glass modifier only 
   // Glass applies only when wallpaper is actually visible.
   assert.match(theme, /static let defaultValue = false/);
   const shell = read('Navigation/AppShell.swift');
-  assert.match(shell, /\.environment\(\\\.iMessageWallpaperVisible, isWallpaperChatVisible\)/);
+  assert.match(shell, /wallpaperVisible: isWallpaperChatVisible/);
   assert.match(tools, /private struct NativeLiveToolWallpaperGlass: ViewModifier/);
   assert.match(tools, /else \{\s*content\s*\}/);
 
@@ -392,7 +392,7 @@ test('single fixed wallpaper is independent of keyboard/composer reflow', () => 
   assert.match(shell, /if isWallpaperChatVisible, let shellWallpaperImage \{\s*GeometryReader/);
   assert.match(root, /Image\(uiImage: image\)/);
   assert.match(root, /\.ignoresSafeArea\(\.all\)/);
-  assert.match(root, /\.environment\(\\\.iMessageWallpaperVisible, isWallpaperChatVisible\)/);
+  assert.match(root, /wallpaperVisible: isWallpaperChatVisible/);
   assert.match(root, /shellWallpaperImage = IMessageWallpaper\.load\(\)/);
   assert.match(page, /if !iMessageWallpaperVisible \{\s*pageBackground\(for: selectedPage\)\.ignoresSafeArea\(\)/);
   assert.match(chat, /if !iMessageWallpaperVisible \{\s*Color\(\.systemBackground\)/);
@@ -400,26 +400,25 @@ test('single fixed wallpaper is independent of keyboard/composer reflow', () => 
   assert.doesNotMatch(chat, /Image\(uiImage:/);
 });
 
-test('iMessage wallpaper and navigation compose in a single full-height sliding card', () => {
+test('one opaque card carries backdrop, wallpaper and pages; only its layer moves', () => {
   const shell = read('Navigation/AppShell.swift');
   const page = read('Navigation/PageContainer.swift');
   const chat = read('Chat/ChatView.swift');
+  const deck = read('Navigation/SidebarDeck.swift');
   const iphone = shell.slice(shell.indexOf('    private var iPhoneLayout: some View {'),
-                             shell.indexOf('    private func sidebarDragGesture('));
-  const sidebar = iphone.indexOf('                SidebarView(');
-  const composite = iphone.indexOf('                ZStack(alignment: .topLeading) {', sidebar);
-  const wallpaper = iphone.indexOf('                        wallpaperImage(', composite);
-  const navigation = iphone.indexOf('                    PageContainer(', wallpaper);
-  assert.ok(sidebar >= 0 && composite > sidebar && wallpaper > composite && navigation > wallpaper);
+                             shell.indexOf('    private var iPadLayout: some View {'));
+  const order = ['SidebarDeck(', 'SidebarView(', '} card: {', 'Color(.systemBackground).ignoresSafeArea()', 'wallpaperImage(', 'PageContainer(']
+    .map(marker => iphone.indexOf(marker));
+  assert.ok(order.every((at, index) => at > (order[index - 1] ?? -1)), order.join());
   assert.equal((iphone.match(/wallpaperImage\(/g) ?? []).length, 1);
   assert.equal((shell.match(/Image\(uiImage: image\)/g) ?? []).length, 1);
-  assert.equal((iphone.match(/\.offset\(x: pageHorizontalOffset\)/g) ?? []).length, 1);
-  assert.match(iphone, /\.clipShape\(SidebarRevealCardMask\(progress: revealProgress\)\)/);
-  assert.match(iphone, /\.frame\(\s*width: fullViewport\.width,\s*height: fullViewport\.height,\s*alignment: \.topLeading\s*\)/);
+  // SwiftUI must not move the card or its parts a second time.
+  assert.doesNotMatch(iphone, /\.offset\(|\.clipShape\(|DragGesture/);
+  assert.equal((deck.match(/cardView\.transform = /g) ?? []).length, 1);
+  assert.match(iphone, /\.background \{ sidebarBackground\.ignoresSafeArea\(\) \}/);
   assert.match(page, /iMessageWallpaperVisible \? Color\.clear : pageBackground\(for: page\)/);
   assert.match(page, /if !iMessageWallpaperVisible \{\s*pageBackground\(for: selectedPage\)\.ignoresSafeArea\(\)/);
   assert.match(chat, /if !iMessageWallpaperVisible \{\s*Color\(\.systemBackground\)/);
-  assert.doesNotMatch(iphone.slice(0, composite), /rootWallpaperBackdrop\s*\.offset/);
   // The unrelated destructive trash icon uses Image(uiImage:); scope the wallpaper
   // ownership check to the navigation canvas, not every helper in the file.
   const pageCanvas = page.slice(page.indexOf('    var body: some View {'), page.indexOf('    private var conversationMenu: some View {'));
@@ -427,20 +426,14 @@ test('iMessage wallpaper and navigation compose in a single full-height sliding 
   assert.doesNotMatch(chat, /Image\(uiImage:|IMessageWallpaper\.load/);
 });
 
-test('sidebar animation uses the same continuous progress for position and rounded mask', () => {
+test('both sides of the sidebar card receive the shell environment without copying all of it', () => {
   const shell = read('Navigation/AppShell.swift');
-  const iphone = shell.slice(shell.indexOf('    private var iPhoneLayout: some View {'),
-                             shell.indexOf('    private func sidebarDragGesture('));
-  const mask = shell.slice(shell.indexOf('private struct SidebarRevealCardMask: Shape'),
-                           shell.indexOf('struct AppShell: View {'));
-  assert.match(iphone, /let pageHorizontalOffset = \(menuOpen \? revealOffset : 0\)\s*\+ sidebarDragTranslation/);
-  assert.match(iphone, /let revealProgress = hasPinnedChatBackdrop\s*\? max\(0, min\(1, pageHorizontalOffset \/ revealOffset\)\)\s*: \(menuOpen \? 1 : 0\)/);
-  assert.match(iphone, /\.clipShape\(SidebarRevealCardMask\(progress: revealProgress\)\)/);
-  assert.match(mask, /var animatableData: CGFloat/);
-  assert.match(mask, /let radius = 50 \* min\(max\(progress, 0\), 1\)/);
-  assert.doesNotMatch(iphone, /menuOpen \? 50 : 0/);
-  assert.equal((iphone.match(/\.offset\(x: pageHorizontalOffset\)/g) ?? []).length, 1);
-  assert.match(iphone, /Rectangle\(\)\s*\.fill\(sidebarBackground\)/);
+  const deck = read('Navigation/SidebarDeck.swift');
+  assert.equal((shell.match(/\.modifier\(shellEnvironment\)/g) ?? []).length, 3, 'shell, sidebar and card');
+  assert.match(shell, /\.environmentObject\(appModel\)\s*\.environment\(\\\.scenePhase, scenePhase\)\s*\.environment\(\\\.colorScheme, colorScheme\)\s*\.environment\(\\\.iMessageWallpaperVisible, wallpaperVisible\)/);
+  // A wholesale copy left VoiceOver with an empty screen.
+  assert.doesNotMatch(deck, /\.environment\(\\\.self/);
+  assert.match(deck, /view\.accessibilityElements = isOpen/);
 });
 
 test('iMessage rich structured content shares one wallpaper-aware panel across renderers', () => {
@@ -593,52 +586,21 @@ test('iMessage bubble text takes the bubble palette; other text keeps the shared
   }
 });
 
-test('keyboard changes chat height but not photo viewport, page mask, or iPad background', () => {
+test('the keyboard moves neither card, wallpaper nor pages; only the composer follows it', () => {
   const shell = read('Navigation/AppShell.swift');
   const page = read('Navigation/PageContainer.swift');
   const chat = read('Chat/ChatView.swift');
+  const following = read('Navigation/KeyboardFollowing.swift');
   const iphone = shell.slice(shell.indexOf('    private var iPhoneLayout: some View {'),
-                             shell.indexOf('    private func sidebarDragGesture('));
-  assert.match(shell, /@State private var iPhoneFullViewport = CGSize\.zero/);
-  assert.match(shell, /private func fullIPhoneViewport\(for proposed: CGSize\) -> CGSize/);
-  assert.match(shell, /abs\(proposed\.width - iPhoneFullViewport\.width\) < 1/);
-  assert.match(shell, /height: max\(proposed\.height, iPhoneFullViewport\.height\)/);
-  assert.match(iphone, /let fullViewport = hasPinnedChatBackdrop\s*\? fullIPhoneViewport\(for: proxy\.size\)\s*: proxy\.size/);
-  assert.match(iphone, /wallpaperImage\(shellWallpaperImage, size: fullViewport\)/);
-  assert.match(iphone, /\.frame\(width: proxy\.size\.width, height: proxy\.size\.height\)/);
-  assert.match(iphone, /\.frame\(\s*width: fullViewport\.width,\s*height: fullViewport\.height,\s*alignment: \.topLeading\s*\)\s*\.clipShape\(SidebarRevealCardMask\(progress: revealProgress\)\)/);
-  assert.match(iphone, /\.onChange\(of: proxy\.size\) \{ _, size in\s*rememberIPhoneViewport\(size\)/);
+                             shell.indexOf('    private var iPadLayout: some View {'));
+  assert.match(iphone, /\}\s*\.ignoresSafeArea\(\)\s*\}\s*$/);
+  assert.match(page, /\}\s*\.ignoresSafeArea\(\.keyboard\)\s*\/\/ Leave the navigation container/);
+  assert.match(page, /KeyboardFollowing\(content: ChatView\(/);
+  assert.match(following, /content\s*\.environment\(reach\)\s*\.ignoresSafeArea\(\.keyboard\)/);
+  assert.equal((chat.match(/\.modifier\(ComposerKeyboardGap\(/g) ?? []).length, 2, 'both themes');
+  assert.doesNotMatch(chat, /keyboardWill|keyboardDid/);
+  assert.match(chat, /\.safeAreaInset\(edge: \.bottom, spacing: selectedChatTheme == \.iMessage \? 0 : nil\)/);
+  assert.match(chat, /if !iMessageWallpaperVisible \{\s*Color\(\.systemBackground\)\s*\.ignoresSafeArea\(\)/);
   assert.match(shell, /iPadLayout\s*\.background \{ rootWallpaperBackdrop \}/);
   assert.match(shell, /rootWallpaperBackdrop: some View \{\s*if isWallpaperChatVisible, let shellWallpaperImage \{\s*GeometryReader/);
-  assert.match(shell, /\.ignoresSafeArea\(\.all\)/);
-  assert.match(chat, /\.safeAreaInset\(edge: \.bottom, spacing: selectedChatTheme == \.iMessage \? 0 : nil\)/);
-  assert.match(page, /iMessageWallpaperVisible \? Color\.clear : pageBackground\(for: page\)/);
-  assert.doesNotMatch(iphone, /\.ignoresSafeArea\(\.keyboard\)/);
-  assert.equal((iphone.match(/\.offset\(x: pageHorizontalOffset\)/g) ?? []).length, 1);
-});
-
-test('Original chat uses the same fixed-height canvas below keyboard without adding a second wallpaper', () => {
-  const shell = read('Navigation/AppShell.swift');
-  const page = read('Navigation/PageContainer.swift');
-  const chat = read('Chat/ChatView.swift');
-  const iphone = shell.slice(shell.indexOf('    private var iPhoneLayout: some View {'),
-                             shell.indexOf('    private func sidebarDragGesture('));
-  const card = iphone.slice(iphone.indexOf('                ZStack(alignment: .topLeading) {'),
-                            iphone.indexOf('                .clipShape(SidebarRevealCardMask('));
-
-  assert.match(shell, /private var isOriginalChat: Bool \{\s*selectedPage == \.chat\s*&& chatThemeRawValue == ChatTheme\.original\.rawValue/);
-  assert.match(iphone, /let hasPinnedChatBackdrop = isWallpaperChatVisible \|\| isOriginalChat/);
-  assert.match(iphone, /let fullViewport = hasPinnedChatBackdrop\s*\? fullIPhoneViewport\(for: proxy\.size\)\s*: proxy\.size/);
-  assert.match(iphone, /let revealProgress = hasPinnedChatBackdrop\s*\? max\(0, min\(1, pageHorizontalOffset \/ revealOffset\)\)/);
-  assert.match(card, /if isOriginalChat \{\s*Color\(\.systemBackground\)\s*\.frame\(\s*width: fullViewport\.width,\s*height: fullViewport\.height\s*\)\s*\.allowsHitTesting\(false\)/);
-  assert.match(card, /if isWallpaperChatVisible, let shellWallpaperImage \{\s*wallpaperImage\(shellWallpaperImage, size: fullViewport\)/);
-  assert.match(card, /PageContainer\(/);
-  assert.equal((iphone.match(/\.offset\(x: pageHorizontalOffset\)/g) ?? []).length, 1);
-  assert.equal((shell.match(/Image\(uiImage: image\)/g) ?? []).length, 1);
-  // Original foreground colors, safe-area composer placement, and navigation
-  // remain unchanged; only a matching full-screen system-color underlay is new.
-  assert.match(chat, /if !iMessageWallpaperVisible \{\s*Color\(\.systemBackground\)\s*\.ignoresSafeArea\(\)/);
-  assert.match(page, /iMessageWallpaperVisible \? Color\.clear : pageBackground\(for: page\)/);
-  assert.match(chat, /\.safeAreaInset\(edge: \.bottom, spacing: selectedChatTheme == \.iMessage \? 0 : nil\)/);
-  assert.match(shell, /iPadLayout\s*\.background \{ rootWallpaperBackdrop \}/);
 });

@@ -6,7 +6,6 @@ import UniformTypeIdentifiers
 struct ChatView: View {
     @EnvironmentObject var appModel: AppModel
     @Environment(\.scenePhase) var scenePhase
-    @Environment(\.bottomBarClearance) private var bottomBarClearance
 
     let isDraftConversation: Bool
     let draftConversationID: UUID
@@ -36,7 +35,6 @@ struct ChatView: View {
     @State var isRuntimeControlInFlight = false
     @State var pendingMidTurnDelivery:
         NativeLivePendingMidTurnDelivery?
-    @State private var isSystemKeyboardVisible = false
     @State private var composerHeight: CGFloat = 0
     @State var composerAttachments:
         [NativeLiveComposerAttachmentDraft] = []
@@ -183,11 +181,11 @@ struct ChatView: View {
                     } action: { height in
                         composerHeight = height
                     }
-                    .padding(.bottom, ChatPresentationLayout.composerOuterBottom)
-                    .padding(.bottom, composerBarClearance)
+                    .modifier(ComposerKeyboardGap(
+                        aboveBar: ChatPresentationLayout.composerOuterBottom,
+                        aboveKeyboard: ChatPresentationLayout.composerOuterBottom
+                    ))
             } else {
-                // Once the keyboard appears, extra padding keeps the input
-                // clear of the keyboard boundary.
                 chatComposer
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 20)
@@ -197,8 +195,10 @@ struct ChatView: View {
                     } action: { height in
                         composerHeight = height
                     }
-                    .padding(.bottom, isSystemKeyboardVisible ? 12 : 8)
-                    .padding(.bottom, composerBarClearance)
+                    .modifier(ComposerKeyboardGap(
+                        aboveBar: BottomBar.contentGap,
+                        aboveKeyboard: 12
+                    ))
             }
         }
         .sheet(isPresented: $isNativeCallPresented) {
@@ -251,24 +251,6 @@ struct ChatView: View {
             }
             .ignoresSafeArea()
         }
-        .onReceive(
-            NotificationCenter.default.publisher(
-                for: UIResponder.keyboardWillShowNotification
-            )
-        ) { notification in
-            withAnimation(.keyboard(notification)) {
-                isSystemKeyboardVisible = true
-            }
-        }
-        .onReceive(
-            NotificationCenter.default.publisher(
-                for: UIResponder.keyboardWillHideNotification
-            )
-        ) { notification in
-            withAnimation(.keyboard(notification)) {
-                isSystemKeyboardVisible = false
-            }
-        }
         .alert("Failed", isPresented: Binding(
             get: { sendFailureMessage != nil },
             set: { if !$0 { sendFailureMessage = nil } }
@@ -289,10 +271,6 @@ struct ChatView: View {
             }
         }
         .environment(\.chatTheme, selectedChatTheme)
-    }
-
-    private var composerBarClearance: CGFloat {
-        isSystemKeyboardVisible ? 0 : bottomBarClearance
     }
 
     // Exactly one composer owner. Original and iMessage both use the native

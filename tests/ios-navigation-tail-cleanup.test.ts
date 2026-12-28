@@ -73,11 +73,11 @@ test("iOS bottom bar and sidebar split the main pages between them", () => {
 
 test("the bottom bar never resizes the chat while the keyboard opens", () => {
   const container = readFileSync(navigationRoot + "PageContainer.swift", "utf8");
-  const body = container.slice(container.indexOf("var body: some View {"), container.indexOf(".onReceive("));
-  assert.match(body, /ZStack\(alignment: \.bottom\) \{\s*pages\s*if showsBottomBar/);
-  assert.match(container, /guard page != \.chat, !isSystemKeyboardVisible else \{ return 0 \}/);
+  const body = container.slice(container.indexOf("var body: some View {"), container.indexOf(".sheet("));
+  assert.match(body, /pages\(homeInset: geometry\.safeAreaInsets\.bottom\)\s*if selectedPage\.isBottomBarPage/);
+  assert.doesNotMatch(body, /[kK]eyboardIsUp|keyboardWill/, "the keyboard covers the bar, which stays");
+  assert.match(container, /guard page != \.chat else \{ return 0 \}/);
   const chat = readFileSync("ios/LeileiOS/LeileiOS/Chat/ChatView.swift", "utf8");
-  assert.equal(chat.match(/\.padding\(\.bottom, composerBarClearance\)/g)?.length, 2, "both themes make room in the composer inset");
   assert.match(chat, /isComposerFocused: isComposerFocused/);
 });
 
@@ -101,7 +101,7 @@ test("every scrolling page behind the bottom bar dissolves instead of being cut"
 
 test("the system tab bar is off from the first mount of every tab", () => {
   const container = readFileSync(navigationRoot + "PageContainer.swift", "utf8");
-  const pages = container.slice(container.indexOf("private var pages: some View {"), container.indexOf("private var pageEdgeFade"));
+  const pages = container.slice(container.indexOf("private func pages("), container.indexOf("private func pageBottomPadding("));
   const tabs = pages.match(/\bTab\(value:/g)?.length;
   assert.equal(tabs, 2);
   assert.equal(pages.match(/\.background \{ BareTabContainer\(\) \}/g)?.length, tabs);

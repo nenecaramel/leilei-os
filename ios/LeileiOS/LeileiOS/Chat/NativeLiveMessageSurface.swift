@@ -117,14 +117,20 @@ struct NativeLiveMessageSurface: View {
             .scrollClipDisabled(chatTheme != .iMessage)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.top, for: .alignment)
-            // Lift the latest message together with the opening keyboard. Only
-            // then: streamed or replaced content must not move the viewport.
-            // Focus precedes the keyboard; its own notification is too late.
+            // Move the latest message together with the keyboard, both ways.
+            // Only then: streamed or replaced content must not move the
+            // viewport. Focus changes first and "did" arrives last, so the two
+            // differ exactly while the keyboard is on its way.
             .defaultScrollAnchor(
-                isComposerFocused && !isKeyboardShown && scrollState.shouldFollowContent
+                isComposerFocused != isKeyboardShown && scrollState.shouldFollowContent
                     ? .bottom : nil,
                 for: .sizeChanges
             )
+            // The anchor only holds a transcript that was positioned at its end.
+            .onChange(of: isComposerFocused) {
+                guard scrollState.shouldFollowContent else { return }
+                withAnimation(.snappy) { scrollPosition.scrollTo(edge: .bottom) }
+            }
             .onReceive(
                 NotificationCenter.default.publisher(
                     for: UIResponder.keyboardDidShowNotification

@@ -48,13 +48,17 @@ test('MessageSurface conserves every observer, state owner, callback body and sc
   const boundedFollow = 'metrics.height>old.height&&old.nearBottom&&scrollState.shouldFollowContent&&preservedAnchor==nil';
   const priorFollow = 'old.height!=metrics.height&&scrollState.shouldFollowContent&&preservedAnchor==nil';
   assert.ok(observers(current).includes(boundedFollow),'follow only positive growth at the previous bottom');
-  // The latest message rises with the opening keyboard. The anchor must stay
+  // The latest message moves with the keyboard, both ways. The anchor must stay
   // off otherwise: streamed or replaced content would move the viewport.
   const keyboardAnchor = compact(`
-    .defaultScrollAnchor(isComposerFocused && !isKeyboardShown && scrollState.shouldFollowContent ? .bottom : nil, for: .sizeChanges)
+    .defaultScrollAnchor(isComposerFocused != isKeyboardShown && scrollState.shouldFollowContent ? .bottom : nil, for: .sizeChanges)
+    .onChange(of: isComposerFocused) {
+      guard scrollState.shouldFollowContent else { return }
+      withAnimation(.snappy) { scrollPosition.scrollTo(edge: .bottom) }
+    }
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in isKeyboardShown = true }
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in isKeyboardShown = false }`);
-  assert.ok(observers(current).includes(keyboardAnchor), 'bottom anchor only while the keyboard opens at the latest message');
+  assert.ok(observers(current).includes(keyboardAnchor), 'bottom anchor only while the keyboard moves at the latest message');
   assert.equal(observers(current)
     .replace(keyboardAnchor, '')
     .replace('.scrollClipDisabled(chatTheme!=.iMessage)', '.scrollClipDisabled()')
