@@ -428,6 +428,7 @@
         "tsx",
         "--test",
         "tests/ios-alert-consistency.test.ts",
+        "tests/ios-book-shelf.test.ts",
         "tests/ios-context-presentation.test.ts",
         "tests/ios-dayspace-boundaries.test.ts",
         "tests/ios-diary-boundaries.test.ts",
@@ -587,6 +588,7 @@
         "tests/native-date-layout.test.ts",
         "tests/retired-product-surfaces.test.ts",
         "tests/system-data-activity-contract.test.ts",
+        "tests/system-data-import-ui.test.ts",
         "tests/todo-web-search.test.ts",
         "tests/universe-monochrome-ui.test.ts",
         "tests/diary-page.test.ts",
@@ -1093,6 +1095,7 @@
       "paths": [
         "ios/LeileiOS/LeileiOS/Pages/**",
         "tests/ios-alert-consistency.test.ts",
+        "tests/ios-book-shelf.test.ts",
         "tests/ios-context-presentation.test.ts",
         "tests/ios-dayspace-boundaries.test.ts",
         "tests/ios-diary-boundaries.test.ts",
