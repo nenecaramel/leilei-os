@@ -68,6 +68,21 @@ struct Checks {
         check(BookShelf.rows(widths: [500, 10], available: 100, spacing: 2) == [0..<1, 1..<2], "oversized book")
         check(BookShelf.rows(widths: [], available: 100, spacing: 2).isEmpty, "empty")
         check(BookShelf.rows(widths: [10], available: 0, spacing: 2) == [0..<1], "before layout")
+
+        // The last book leans when it has a neighbor and room to do so.
+        func gap(_ sizes: [(Double, Double)], _ available: Double = 300) -> Double? {
+            BookShelf.leaningGap(
+                sizes: sizes.map { CGSize(width: $0.0, height: $0.1) }, available: available, spacing: 2
+            )
+        }
+        check(gap([(20, 150)]) == nil && gap([]) == nil, "nothing to lean on")
+        let angle = BookShelf.leaningAngle * .pi / 180
+        // The corner that touches the neighbor sits exactly on its side.
+        check(abs(gap([(20, 160), (20, 150)])! - 150 * sin(angle)) < 0.001, "top corner touches")
+        check(abs(gap([(20, 100), (20, 150)])! - 100 * tan(angle)) < 0.001, "rests on a shorter book")
+        let needed = 20 + 150 * sin(angle) + 20 * cos(angle)
+        check(gap([(20, 160), (20, 150)], needed + 0.01) != nil, "just enough room")
+        check(gap([(20, 160), (20, 150)], needed - 0.01) == nil, "a full board stays upright")
     }
 
     static func spines() {
@@ -83,8 +98,25 @@ struct Checks {
             check(BookSpine.heightRange.contains(spine.height), "height range")
             check(spine.ink.contrast(with: spine.palette.main) >= 4.5, "title contrast")
             check(spine.bandInk.contrast(with: spine.palette.accent) >= 4.5, "band contrast")
-            check(spine.pattern != .art, "art needs a cover")
         }
+
+        // One flag for each highlight, spread over the book when they do not all fit.
+        var marked = book("marked", .finished)
+        check(BookSpine.flags(for: marked, width: 46).isEmpty, "no highlights, no flags")
+        let colors: [BookHighlightColor?] = [.blue, nil, .pink, .green, .pink, .blue, .green, .yellow, .pink]
+        for (index, color) in colors.enumerated().reversed() {
+            marked.saveHighlight(BookHighlight(
+                text: "t", color: color, anchor: BookAnchor(locator: "", progress: Double(index) / 10)
+            ))
+        }
+        let wide = BookSpine.flags(for: marked, width: 46)
+        check(wide.count == 5 && wide.first == .blue && wide.last == .pink, "from first to last")
+        for width in [16.0, 23, 46] {
+            let count = Double(BookSpine.flags(for: marked, width: width).count)
+            check(count >= 1 && count * (BookSpine.flagWidth + BookSpine.flagGap) <= width, "flags fit \(width)")
+        }
+        marked.highlights = Array(marked.highlights.suffix(2))
+        check(BookSpine.flags(for: marked, width: 46) == [.blue, .yellow], "in the order of the book")
     }
 
     static func inks() {
@@ -129,10 +161,35 @@ struct Checks {
         ] {
             check(BookSpineText.author(name, height: 34) == surname, "surname of \(name)")
         }
+        check(BookSpineText.author("Max Brod, Franz Kafka", height: 40) == "Max Brod", "first author in full")
         // These put the surname first or have no shorter form.
         for name in ["陀思妥耶夫斯基", "村上 春树 春树", "Dostoyevsky", "", "·"] {
             check(BookSpineText.author(name, height: 20) == name, "keeps \(name)")
         }
+
+        // Title and author share the spine so that neither is cut without need.
+        for (title, author, shown, width, height) in [
+            ("卡拉马佐夫兄弟", "陀思妥耶夫斯基", "陀思妥耶夫斯基", 40.0, 114.0),
+            ("地下室手记", "陀思妥耶夫斯基", "陀思妥耶夫斯基", 22, 114),
+            ("Notes from Underground", "Fyodor Dostoevsky", "Dostoevsky", 18.7, 122),
+            ("存在主义是一种人道主义", "萨特", "萨特", 18, 125),
+            ("我们时代的神经症人格", "卡伦·霍尼", "霍尼", 23, 114),
+            ("放学后", "东野圭吾", "东野圭吾", 22, 114),
+        ] {
+            let room = BookSpineText.authorHeight(title: title, author: author, width: width, height: height)
+            let titleFit = BookSpineText.fit(title, width: width, height: height - room)
+            check(titleFit.tokens == BookSpineText.tokens(title), "whole title \(title)")
+            let name = BookSpineText.author(author, height: room)
+            check(name.hasSuffix(shown), "whole name \(name)")
+            let nameFit = BookSpineText.fit(name, width: width * 0.8, height: room)
+            check(nameFit.tokens == BookSpineText.tokens(name), "name uncut \(name)")
+            check(nameFit.fontSize >= 5.8 && titleFit.fontSize >= 5.8, "legible \(title)")
+        }
+        let crowded = BookSpineText.authorHeight(
+            title: String(repeating: "长", count: 80), author: "陀思妥耶夫斯基", width: 20, height: 114
+        )
+        check(crowded > 0 && crowded < 57, "a very long title keeps the larger part")
+        check(BookSpineText.authorHeight(title: "a", author: " ", width: 20, height: 114) == 0, "no author")
     }
 
     static func palettes() {

@@ -28,6 +28,22 @@ nonisolated enum BookShelf {
         (book.status == .finished ? book.finishedAt ?? .distantPast : book.addedAt, book.addedAt)
     }
 
+    static let leaningAngle = 6.0
+
+    /// How far from its neighbor the last book stands when it leans on it.
+    /// Nil when it has none, or no room to lean.
+    static func leaningGap(sizes: [CGSize], available: Double, spacing: Double) -> Double? {
+        guard sizes.count > 1, let last = sizes.last else { return nil }
+        let angle = leaningAngle * .pi / 180
+        let neighbor = sizes[sizes.count - 2].height
+        let gap = last.height * cos(angle) <= neighbor
+            ? last.height * sin(angle)
+            : neighbor * tan(angle)
+        let others = sizes.dropLast()
+        let used = others.reduce(0) { $0 + $1.width } + spacing * Double(others.count - 1)
+        return used + gap + last.width * cos(angle) <= available ? gap : nil
+    }
+
     /// Fills one shelf after another without splitting or dropping a book.
     static func rows(widths: [Double], available: Double, spacing: Double) -> [Range<Int>] {
         var rows: [Range<Int>] = []
