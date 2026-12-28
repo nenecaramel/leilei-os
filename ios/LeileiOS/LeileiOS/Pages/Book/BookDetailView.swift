@@ -1,0 +1,252 @@
+import SwiftUI
+import UIKit
+
+struct BookDetailView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let bookID: Book.ID
+
+    @State private var sheet: DetailSheet?
+    @State private var deletePresented = false
+    @State private var errorMessage: String?
+
+    private let library = BookLibrary.shared
+
+    private enum DetailSheet: Identifiable {
+        case book
+        case review
+        case highlight(BookHighlight?)
+
+        var id: String {
+            switch self {
+            case .book: "book"
+            case .review: "review"
+            case .highlight(let highlight): highlight?.id.uuidString ?? "highlight"
+            }
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let book = library.book(bookID) {
+                detail(book)
+            } else {
+                Color.clear
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Edit", systemImage: "pencil") { sheet = .book }
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        deletePresented = true
+                    }
+                } label: {
+                    Image(systemName: "ellipsis")
+                }
+                .accessibilityLabel("Book menu")
+            }
+        }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .book:
+                BookEditorSheet(book: library.book(bookID))
+            case .review:
+                BookReviewSheet(text: library.book(bookID)?.review ?? "") { review in
+                    try library.update(bookID) { $0.review = review }
+                }
+            case .highlight(let highlight):
+                BookHighlightSheet(highlight: highlight) { saved in
+                    try library.update(bookID) { book in
+                        if let index = book.highlights.firstIndex(where: { $0.id == saved.id }) {
+                            book.highlights[index] = saved
+                        } else {
+                            book.highlights.append(saved)
+                        }
+                    }
+                }
+            }
+        }
+        .appConfirmationAlert(
+            title: "Delete book?",
+            message: "Its review and highlights will also be deleted. This can’t be undone.",
+            actionTitle: "Delete",
+            actionRole: .destructive,
+            isPresented: $deletePresented
+        ) {
+            if perform({ try library.remove(bookID) }) {
+                dismiss()
+            }
+        }
+        .appFailureAlert(
+            message: errorMessage ?? "The book could not be saved.",
+            isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )
+        )
+    }
+
+    private func detail(_ book: Book) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 32) {
+                header(book)
+                review(book)
+                highlights(book)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, LeileiUI.Gutter.reader)
+            .padding(.top, 12)
+            .padding(.bottom, 48)
+        }
+    }
+
+    private func header(_ book: Book) -> some View {
+        HStack(alignment: .top, spacing: 18) {
+            BookCoverView(book: book, coverURL: library.coverURL(for: book))
+                .frame(width: 112)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(book.title)
+                    .font(.title3.weight(.semibold))
+                    .textSelection(.enabled)
+                if !book.author.isEmpty {
+                    Text(book.author)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                if let pages = book.pageCount {
+                    Text("\(pages) pages")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Picker(
+                    "Status",
+                    selection: Binding(
+                        get: { book.status },
+                        set: { status in
+                            perform { try library.update(book.id) { $0.setStatus(status) } }
+                        }
+                    )
+                ) {
+                    ForEach(BookStatus.allCases) { status in
+                        Text(status.title).tag(status)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .tint(.primary)
+                .background(LeileiUI.Color.softFill, in: .capsule)
+
+                if book.status == .finished {
+                    DatePicker(
+                        "Finished on",
+                        selection: Binding(
+                            get: { book.finishedAt ?? .now },
+                            set: { date in
+                                perform { try library.update(book.id) { $0.finishedAt = date } }
+                            }
+                        ),
+                        in: ...Date.now,
+                        displayedComponents: .date
+                    )
+                    .labelsHidden()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func review(_ book: Book) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("Review", action: book.review.isEmpty ? "Write" : "Edit") {
+                sheet = .review
+            }
+            if book.review.isEmpty {
+                placeholder("What stayed with you?")
+            } else {
+                Text(book.review)
+                    .lineSpacing(5)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    private func highlights(_ book: Book) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeader("Highlights", action: "Add") {
+                sheet = .highlight(nil)
+            }
+            if book.highlights.isEmpty {
+                placeholder("Lines you want to keep")
+            }
+            ForEach(book.highlights) { highlight in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(marked(highlight.text))
+                        .lineSpacing(6)
+                    if let page = highlight.page {
+                        Text("p. \(page)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+                .contextMenu {
+                    Button("Edit", systemImage: "pencil") { sheet = .highlight(highlight) }
+                    Button("Copy", systemImage: "doc.on.doc") {
+                        UIPasteboard.general.string = highlight.text
+                    }
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        perform {
+                            try library.update(book.id) { book in
+                                book.highlights.removeAll { $0.id == highlight.id }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func marked(_ text: String) -> AttributedString {
+        var marked = AttributedString(text)
+        marked.backgroundColor = Color.yellow.opacity(0.32)
+        return marked
+    }
+
+    private func sectionHeader(
+        _ title: String,
+        action: String,
+        perform: @escaping () -> Void
+    ) -> some View {
+        HStack {
+            Text(title)
+                .font(.headline)
+            Spacer()
+            Button(action, action: perform)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("\(action) \(title)")
+        }
+    }
+
+    private func placeholder(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(.tertiary)
+    }
+
+    @discardableResult
+    private func perform(_ change: () throws -> Void) -> Bool {
+        do {
+            try change()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+}
