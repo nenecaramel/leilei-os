@@ -131,6 +131,8 @@ struct BookCoverView: View {
             }
             .background(spine.palette.main.color)
             .clipShape(.rect(cornerRadius: 4))
+            // Clipping hides the rest of the cover but leaves it tappable.
+            .contentShape([.interaction, .accessibility], .rect)
             .overlay {
                 RoundedRectangle(cornerRadius: 4)
                     .strokeBorder(.primary.opacity(0.08), lineWidth: 0.5)

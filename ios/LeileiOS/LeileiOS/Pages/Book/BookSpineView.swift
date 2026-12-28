@@ -40,6 +40,8 @@ struct BookSpineView: View {
         }
         .overlay { SpineShading() }
         .clipShape(.rect(cornerRadius: 1.5))
+        // Clipping hides the rest of the cover but leaves it tappable.
+        .contentShape([.interaction, .accessibility], .rect)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(book.author.isEmpty ? book.title : "\(book.title), \(book.author)")
     }
