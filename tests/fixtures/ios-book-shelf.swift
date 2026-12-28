@@ -27,6 +27,10 @@ struct Checks {
         spineText()
         palettes()
         try library()
+        try reading()
+        try olderShelf()
+        try readerSettings()
+        detours()
         print("Book shelf PASS")
     }
 
@@ -209,5 +213,150 @@ struct Checks {
             check(false, "write should fail")
         } catch {}
         check(blocked.books.isEmpty && coverFiles() == 0, "failed write rolls back")
+    }
+
+    static func reading() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("reading-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = root.appendingPathComponent("files")
+        func fileCount() -> Int { (try? FileManager.default.contentsOfDirectory(atPath: files.path).count) ?? 0 }
+        func staged(_ text: String) throws -> URL {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).epub")
+            try Data(text.utf8).write(to: url)
+            return url
+        }
+
+        let library = BookLibrary(directory: root)
+        library.load()
+        let entry = book("活着", .want)
+        let first = try staged("one")
+        try library.save(entry, cover: nil, epub: first)
+        check(FileManager.default.fileExists(atPath: first.path), "the source file is copied, not moved")
+        let url = library.epubURL(for: library.books[0])!
+        try check(Data(contentsOf: url) == Data("one".utf8), "file stored")
+        check(library.books[0].reading?.percent == 0, "starts at zero")
+
+        try library.update(entry.id) { $0.startReading() }
+        check(library.books[0].status == .reading, "opening a wished book starts it")
+        try library.update(entry.id) { $0.recordPosition("{\"a\":1}", progress: 0.327) }
+        let reopened = BookLibrary(directory: root)
+        reopened.load()
+        check(reopened.books[0].reading?.locator == "{\"a\":1}" && reopened.books[0].reading?.percent == 32, "position survives")
+
+        // Only the real end is 100, and reading can move back.
+        var done = reopened.books[0]
+        done.recordPosition("x", progress: 0.9999)
+        check(done.reading?.percent == 99, "almost done is not done")
+        done.recordPosition("x", progress: 1)
+        check(done.reading?.percent == 100, "end")
+        done.recordPosition("x", progress: .nan)
+        check(done.reading?.percent == 100, "ignores an unusable value")
+        done.setStatus(.finished, now: day("2026-05-05"))
+        done.startReading()
+        check(done.status == .finished, "opening a finished book keeps it finished")
+
+        // A book without a file has no position to keep.
+        var paper = book("paper", .reading)
+        paper.recordPosition("x", progress: 0.5)
+        check(paper.reading == nil, "no file, no position")
+
+        // Replacing the file starts over and drops the old one; notes stay.
+        try library.update(entry.id) {
+            $0.saveHighlight(BookHighlight(text: "b", anchor: BookAnchor(locator: "2", chapter: nil, progress: 0.6)))
+        }
+        try library.save(library.books[0], cover: nil, epub: staged("two"))
+        check(fileCount() == 1 && library.books[0].reading?.percent == 0, "replaced file")
+        check(library.books[0].highlights.count == 1, "highlights stay")
+        try library.update(entry.id) { $0.reading = nil }
+        check(fileCount() == 0 && library.epubURL(for: library.books[0]) == nil, "removed file")
+        try library.save(library.books[0], cover: nil, epub: staged("three"))
+        try library.remove(entry.id)
+        check(fileCount() == 0, "deleting the book removes its file")
+
+        // An import finds the book already listed under its title.
+        var sample = book("围城", .want)
+        sample.isSample = true
+        try library.save(sample, cover: nil)
+        check(library.bookWithoutFile(titled: "围城") == nil, "samples stay samples")
+        try library.save(book("围城", .finished), cover: nil)
+        check(library.bookWithoutFile(titled: "围城")?.status == .finished, "found by title")
+        try library.save(library.bookWithoutFile(titled: "围城")!, cover: nil, epub: staged("four"))
+        check(library.bookWithoutFile(titled: "围城") == nil, "a book with a file is taken")
+        for stored in library.books { try library.remove(stored.id) }
+
+        // The shelf shows progress only for books being read.
+        var shown = book("shown", .reading)
+        check(shown.shelfPercent == nil, "no file, no percent")
+        shown.reading = BookReading(filename: "x")
+        shown.recordPosition("x", progress: 0.5)
+        check(shown.shelfPercent == 50, "percent on the shelf")
+        shown.setStatus(.finished)
+        check(shown.shelfPercent == nil, "finished books need none")
+
+        // A missing source leaves the shelf alone.
+        do {
+            try library.save(book("x", .want), cover: nil, epub: URL(fileURLWithPath: "/nowhere.epub"))
+            check(false, "copy should fail")
+        } catch {}
+        check(library.books.isEmpty && fileCount() == 0, "failed copy rolls back")
+
+        // Highlights follow the book; hand-written ones come last.
+        var ordered = book("ordered", .reading)
+        ordered.saveHighlight(BookHighlight(text: "hand", createdAt: day("2026-01-01")))
+        ordered.saveHighlight(BookHighlight(text: "late", createdAt: day("2026-01-02"), anchor: BookAnchor(locator: "9", chapter: "Two", progress: 0.9)))
+        var early = BookHighlight(text: "early", createdAt: day("2026-01-03"), anchor: BookAnchor(locator: "1", chapter: "One", progress: 0.1))
+        ordered.saveHighlight(early)
+        check(ordered.highlightsInReadingOrder.map(\.text) == ["early", "late", "hand"], "reading order")
+        early.note = "mine"
+        early.color = .blue
+        ordered.saveHighlight(early)
+        check(ordered.highlights.count == 3 && ordered.highlightsInReadingOrder[0].note == "mine", "edits in place")
+    }
+
+    /// The exact shape written before books could be read in the app.
+    static func olderShelf() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("older-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let json = """
+        {"version":1,"books":[{"id":"28010000-0000-4000-8000-0000000000B0","title":"活着","author":"余华","pageCount":191,\
+        "status":"finished","finishedAt":820158030.8,"addedAt":820158030.8,"review":"r","isSample":false,\
+        "highlights":[{"id":"5AD90BB5-0B57-47DF-B852-C8B2BAF01674","text":"t","page":12,"createdAt":820158094.1}]}]}
+        """
+        try Data(json.utf8).write(to: root.appendingPathComponent("library.json"))
+        let library = BookLibrary(directory: root)
+        library.load()
+        check(library.state == .ready && library.books.count == 1, "older shelf opens")
+        check(library.books[0].highlights[0].page == 12 && library.books[0].reading == nil, "older shelf keeps its data")
+    }
+
+    static func readerSettings() throws {
+        let name = "reader-\(UUID())"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        check(BookReaderSettings.load(from: defaults) == BookReaderSettings(), "defaults")
+        var settings = BookReaderSettings()
+        settings.theme = .sepia
+        settings.scrolls = true
+        settings.enlarge()
+        settings.save(to: defaults)
+        check(BookReaderSettings.load(from: defaults) == settings, "settings survive")
+        for _ in 0..<60 { settings.enlarge() }
+        check(!settings.canEnlarge && settings.fontScale == BookReaderSettings.scales.upperBound, "largest")
+        for _ in 0..<60 { settings.shrink() }
+        check(!settings.canShrink && settings.fontScale == BookReaderSettings.scales.lowerBound, "smallest")
+        settings.enlarge()
+        check(settings.canShrink, "back from the smallest")
+        defaults.set(Data("junk".utf8), forKey: BookReaderSettings.key)
+        check(BookReaderSettings.load(from: defaults) == BookReaderSettings(), "unreadable settings fall back")
+    }
+
+    /// Looking up a highlight keeps the page being read until reading goes on there.
+    static func detours() {
+        var detour = BookDetour(locator: "page", progress: 0.32)
+        check(!detour.moved(), "landing")
+        check(!detour.moved() && !detour.moved(), "a look around")
+        check(detour.moved(), "reading went on")
+        check(detour.percent == 32, "names the page it returns to")
     }
 }

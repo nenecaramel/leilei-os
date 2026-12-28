@@ -1,16 +1,28 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct BookDetailView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     let bookID: Book.ID
 
     @State private var sheet: DetailSheet?
     @State private var deletePresented = false
     @State private var errorMessage: String?
+    @State private var reader: ReaderEntry?
+    @State private var finishPresented = false
+    @State private var importPresented = false
+    @State private var isImporting = false
+    @State private var removeFilePresented = false
 
     private let library = BookLibrary.shared
+
+    private struct ReaderEntry: Identifiable {
+        let id = UUID()
+        var highlight: BookHighlight?
+    }
 
     private enum DetailSheet: Identifiable {
         case book
@@ -38,7 +50,17 @@ struct BookDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    let hasFile = library.book(bookID)?.reading != nil
                     Button("Edit", systemImage: "pencil") { sheet = .book }
+                    Button(hasFile ? "Replace EPUB" : "Add EPUB", systemImage: "book") {
+                        importPresented = true
+                    }
+                    .disabled(isImporting)
+                    if hasFile {
+                        Button("Remove EPUB", systemImage: "minus.circle") {
+                            removeFilePresented = true
+                        }
+                    }
                     Button("Delete", systemImage: "trash", role: .destructive) {
                         deletePresented = true
                     }
@@ -58,15 +80,33 @@ struct BookDetailView: View {
                 }
             case .highlight(let highlight):
                 BookHighlightSheet(highlight: highlight) { saved in
-                    try library.update(bookID) { book in
-                        if let index = book.highlights.firstIndex(where: { $0.id == saved.id }) {
-                            book.highlights[index] = saved
-                        } else {
-                            book.highlights.append(saved)
-                        }
-                    }
+                    try library.update(bookID) { $0.saveHighlight(saved) }
                 }
             }
+        }
+        .fullScreenCover(item: $reader, onDismiss: offerFinish) { entry in
+            BookReaderView(bookID: bookID, highlight: entry.highlight, systemScheme: colorScheme)
+        }
+        .fileImporter(isPresented: $importPresented, allowedContentTypes: [.epub]) { result in
+            addFile(result)
+        }
+        .appConfirmationAlert(
+            title: "Finished this book?",
+            message: "You reached the last page.",
+            actionTitle: "Mark as Finished",
+            cancelTitle: "Not Yet",
+            isPresented: $finishPresented
+        ) {
+            perform { try library.update(bookID) { $0.setStatus(.finished) } }
+        }
+        .appConfirmationAlert(
+            title: "Remove EPUB?",
+            message: "Your place in the book will be forgotten. The book, its review and highlights stay.",
+            actionTitle: "Remove",
+            actionRole: .destructive,
+            isPresented: $removeFilePresented
+        ) {
+            perform { try library.update(bookID) { $0.reading = nil } }
         }
         .appConfirmationAlert(
             title: "Delete book?",
@@ -92,6 +132,7 @@ struct BookDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 32) {
                 header(book)
+                if let reading = book.reading { readButton(reading) }
                 review(book)
                 highlights(book)
             }
@@ -151,6 +192,26 @@ struct BookDetailView: View {
         }
     }
 
+    private func readButton(_ reading: BookReading) -> some View {
+        Button { reader = ReaderEntry() } label: {
+            HStack(spacing: 6) {
+                Text(reading.locator == nil ? "Read" : "Continue Reading")
+                    .fontWeight(.medium)
+                if reading.locator != nil {
+                    Text("\(reading.percent)%")
+                        .monospacedDigit()
+                        .opacity(0.6)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: LeileiUI.ControlGeometry.standard)
+            .foregroundStyle(Color(uiColor: .systemBackground))
+            .background(.primary, in: .capsule)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+    }
+
     private func review(_ book: Book) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader("Review", action: book.review.isEmpty ? "Write" : "Edit") {
@@ -174,18 +235,29 @@ struct BookDetailView: View {
             if book.highlights.isEmpty {
                 placeholder("Lines you want to keep")
             }
-            ForEach(book.highlights) { highlight in
+            ForEach(book.highlightsInReadingOrder) { highlight in
+                let opensBook = book.reading != nil && highlight.anchor != nil
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(marked(highlight.text))
+                    Text(marked(highlight))
                         .lineSpacing(6)
-                    if let page = highlight.page {
-                        Text("p. \(page)")
+                    if let note = highlight.note {
+                        Text(note)
+                            .font(.subheadline)
+                            .lineSpacing(4)
+                            .padding(.vertical, 2)
+                    }
+                    if let place = place(of: highlight) {
+                        Text(place)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(.rect)
+                .onTapGesture {
+                    if opensBook { reader = ReaderEntry(highlight: highlight) }
+                }
+                .accessibilityAddTraits(opensBook ? .isButton : [])
                 .contextMenu {
                     Button("Edit", systemImage: "pencil") { sheet = .highlight(highlight) }
                     Button("Copy", systemImage: "doc.on.doc") {
@@ -203,10 +275,34 @@ struct BookDetailView: View {
         }
     }
 
-    private func marked(_ text: String) -> AttributedString {
-        var marked = AttributedString(text)
-        marked.backgroundColor = Color.yellow.opacity(0.32)
+    private func marked(_ highlight: BookHighlight) -> AttributedString {
+        var marked = AttributedString(highlight.text)
+        marked.backgroundColor = Color(uiColor: (highlight.color ?? .yellow).uiColor).opacity(0.32)
         return marked
+    }
+
+    private func place(of highlight: BookHighlight) -> String? {
+        if let page = highlight.page { return "p. \(page)" }
+        guard let anchor = highlight.anchor else { return nil }
+        let percent = anchor.progress.map { "\(Int($0 * 100))%" }
+        return [anchor.chapter, percent].compactMap(\.self).joined(separator: " · ")
+    }
+
+    private func offerFinish() {
+        guard let book = library.book(bookID) else { return }
+        finishPresented = book.status != .finished && book.reading?.percent == 100
+    }
+
+    private func addFile(_ result: Result<URL, Error>) {
+        isImporting = true
+        Task {
+            defer { isImporting = false }
+            do {
+                try await library.importEPUB(from: result.get(), into: bookID)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     private func sectionHeader(

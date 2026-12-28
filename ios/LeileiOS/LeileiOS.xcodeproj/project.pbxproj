@@ -8,6 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		B21B907E30621B8C002E0605 /* Auth0 in Frameworks */ = {isa = PBXBuildFile; productRef = B21B907D30621B8C002E0605 /* Auth0 */; };
+		B21B90A030621B8C002E0021 /* ReadiumNavigator in Frameworks */ = {isa = PBXBuildFile; productRef = B21B90A030621B8C002E0011 /* ReadiumNavigator */; };
+		B21B90A030621B8C002E0022 /* ReadiumShared in Frameworks */ = {isa = PBXBuildFile; productRef = B21B90A030621B8C002E0012 /* ReadiumShared */; };
+		B21B90A030621B8C002E0023 /* ReadiumStreamer in Frameworks */ = {isa = PBXBuildFile; productRef = B21B90A030621B8C002E0013 /* ReadiumStreamer */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -40,6 +43,9 @@
 			isa = PBXFrameworksBuildPhase;
 			files = (
 				B21B907E30621B8C002E0605 /* Auth0 in Frameworks */,
+				B21B90A030621B8C002E0021 /* ReadiumNavigator in Frameworks */,
+				B21B90A030621B8C002E0022 /* ReadiumShared in Frameworks */,
+				B21B90A030621B8C002E0023 /* ReadiumStreamer in Frameworks */,
 			);
 		};
 /* End PBXFrameworksBuildPhase section */
@@ -80,6 +86,9 @@
 			name = LeileiOS;
 			packageProductDependencies = (
 				B21B907D30621B8C002E0605 /* Auth0 */,
+				B21B90A030621B8C002E0011 /* ReadiumNavigator */,
+				B21B90A030621B8C002E0012 /* ReadiumShared */,
+				B21B90A030621B8C002E0013 /* ReadiumStreamer */,
 			);
 			productName = MyApp;
 			productReference = 000000000000000000000120 /* LeileiOS.app */;
@@ -111,6 +120,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				B21B907C30621B8C002E0605 /* XCRemoteSwiftPackageReference "Auth0" */,
+				B21B90A030621B8C002E0001 /* XCRemoteSwiftPackageReference "swift-toolkit" */,
 			);
 			preferredProjectObjectVersion = 90;
 			productRefGroup = 000000000000000000000020 /* Products */;
@@ -387,6 +397,14 @@
 				minimumVersion = 3.1.0;
 			};
 		};
+		B21B90A030621B8C002E0001 /* XCRemoteSwiftPackageReference "swift-toolkit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/readium/swift-toolkit";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 3.11.1;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -394,6 +412,21 @@
 			isa = XCSwiftPackageProductDependency;
 			package = B21B907C30621B8C002E0605 /* XCRemoteSwiftPackageReference "Auth0" */;
 			productName = Auth0;
+		};
+		B21B90A030621B8C002E0011 /* ReadiumNavigator */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B21B90A030621B8C002E0001 /* XCRemoteSwiftPackageReference "swift-toolkit" */;
+			productName = ReadiumNavigator;
+		};
+		B21B90A030621B8C002E0012 /* ReadiumShared */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B21B90A030621B8C002E0001 /* XCRemoteSwiftPackageReference "swift-toolkit" */;
+			productName = ReadiumShared;
+		};
+		B21B90A030621B8C002E0013 /* ReadiumStreamer */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B21B90A030621B8C002E0001 /* XCRemoteSwiftPackageReference "swift-toolkit" */;
+			productName = ReadiumStreamer;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -192,37 +192,115 @@ struct BookReviewSheet: View {
     }
 }
 
+/// A highlight made in the reader keeps the book's own words; only its note
+/// and color change here.
 struct BookHighlightSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
     @State private var draft: BookHighlight
     @State private var page: String
+    @State private var note: String
+    @State private var deleteFailure: String?
+    private let original: BookHighlight?
     private let onSave: (BookHighlight) throws -> Void
+    private let onDelete: (() throws -> Void)?
 
-    init(highlight: BookHighlight?, onSave: @escaping (BookHighlight) throws -> Void) {
+    init(
+        highlight: BookHighlight?,
+        onSave: @escaping (BookHighlight) throws -> Void,
+        onDelete: (() throws -> Void)? = nil
+    ) {
         let draft = highlight ?? BookHighlight(text: "")
+        original = highlight
         _draft = State(initialValue: draft)
         _page = State(initialValue: draft.page.map(String.init) ?? "")
+        _note = State(initialValue: draft.note ?? "")
         self.onSave = onSave
+        self.onDelete = onDelete
     }
 
     var body: some View {
-        BookTextSheet(title: "Highlight", canSave: !text.isEmpty) {
-            var saved = draft
-            saved.text = text
-            saved.page = Int(page).flatMap { $0 > 0 ? $0 : nil }
-            try onSave(saved)
+        BookTextSheet(title: "Highlight", canSave: !edited.text.isEmpty) {
+            try onSave(edited)
         } content: {
             Form {
-                TextField("Text", text: $draft.text, axis: .vertical)
-                    .lineLimit(5...)
-                TextField("Page", text: $page)
-                    .keyboardType(.numberPad)
+                Section {
+                    if draft.anchor == nil {
+                        TextField("Text", text: $draft.text, axis: .vertical)
+                            .lineLimit(5...)
+                        TextField("Page", text: $page)
+                            .keyboardType(.numberPad)
+                    } else {
+                        Text(draft.text)
+                            .lineSpacing(5)
+                            .textSelection(.enabled)
+                    }
+                    BookHighlightColorPicker(color: $draft.color)
+                }
+                Section {
+                    TextField("Note", text: $note, axis: .vertical)
+                        .lineLimit(3...)
+                }
+                if let onDelete {
+                    Section {
+                        Button("Delete Highlight", role: .destructive) {
+                            do {
+                                try onDelete()
+                                dismiss()
+                            } catch {
+                                deleteFailure = error.localizedDescription
+                            }
+                        }
+                    }
+                }
             }
         }
-        .interactiveDismissDisabled(!text.isEmpty)
+        .interactiveDismissDisabled(edited != (original ?? BookHighlight(id: draft.id, text: "", createdAt: draft.createdAt)))
+        .appFailureAlert(
+            message: deleteFailure ?? "The highlight could not be deleted.",
+            isPresented: Binding(
+                get: { deleteFailure != nil },
+                set: { if !$0 { deleteFailure = nil } }
+            )
+        )
     }
 
-    private var text: String {
-        draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var edited: BookHighlight {
+        var highlight = draft
+        if draft.anchor == nil {
+            highlight.text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            highlight.page = Int(page).flatMap { $0 > 0 ? $0 : nil }
+        }
+        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        highlight.note = note.isEmpty ? nil : note
+        return highlight
+    }
+}
+
+private struct BookHighlightColorPicker: View {
+    @Binding var color: BookHighlightColor?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(BookHighlightColor.allCases) { choice in
+                let isSelected = (color ?? .yellow) == choice
+                Button { color = choice } label: {
+                    Circle()
+                        .fill(Color(uiColor: choice.uiColor))
+                        .frame(width: 24, height: 24)
+                        .padding(4)
+                        .overlay {
+                            Circle().strokeBorder(isSelected ? Color.primary : .clear, lineWidth: 1.5)
+                        }
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(choice.rawValue.capitalized)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(.leading, -10)
     }
 }
 
@@ -265,6 +343,17 @@ private struct BookTextSheet<Content: View>: View {
                         set: { if !$0 { errorMessage = nil } }
                     )
                 )
+        }
+    }
+}
+
+extension BookHighlightColor {
+    var uiColor: UIColor {
+        switch self {
+        case .yellow: .systemYellow
+        case .green: .systemGreen
+        case .blue: .systemBlue
+        case .pink: .systemPink
         }
     }
 }

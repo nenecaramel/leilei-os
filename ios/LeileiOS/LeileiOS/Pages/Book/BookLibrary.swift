@@ -7,7 +7,7 @@ nonisolated struct BookCoverDraft: Equatable, Sendable {
 }
 
 /// The books on this device. Nothing here is uploaded: the shelf is one JSON
-/// file plus cover images in Application Support.
+/// file plus cover images and book files in Application Support.
 @MainActor
 @Observable
 final class BookLibrary {
@@ -44,6 +44,15 @@ final class BookLibrary {
         book.coverFilename.map(coversDirectory.appendingPathComponent)
     }
 
+    func epubURL(for book: Book) -> URL? {
+        (book.reading?.filename).map(filesDirectory.appendingPathComponent)
+    }
+
+    /// A book listed by hand that a file with this title belongs to.
+    func bookWithoutFile(titled title: String) -> Book? {
+        books.first { !$0.isSample && $0.reading == nil && $0.title == title }
+    }
+
     func load() {
         guard state != .ready else { return }
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
@@ -60,30 +69,42 @@ final class BookLibrary {
     }
 
     /// Adds the book or replaces the stored one. A cover draft replaces the
-    /// current cover; clearing `coverFilename` removes it.
-    func save(_ book: Book, cover: BookCoverDraft?) throws {
+    /// current cover; clearing `coverFilename` removes it. A book file is
+    /// copied in and read from the start; clearing `reading` removes it.
+    func save(_ book: Book, cover: BookCoverDraft?, epub: URL? = nil) throws {
         guard state == .ready else { throw LibraryError.unavailable }
         var saved = book
-        if let cover {
-            let filename = UUID().uuidString + ".jpg"
-            try FileManager.default.createDirectory(at: coversDirectory, withIntermediateDirectories: true)
-            try cover.jpeg.write(to: coversDirectory.appendingPathComponent(filename), options: .atomic)
-            saved.coverFilename = filename
-            saved.palette = cover.palette
-        } else if saved.coverFilename == nil {
-            saved.palette = nil
-        }
-
-        var next = books
-        if let index = next.firstIndex(where: { $0.id == saved.id }) {
-            next[index] = saved
-        } else {
-            next.append(saved)
-        }
+        var added: [URL] = []
         do {
+            if let cover {
+                let filename = UUID().uuidString + ".jpg"
+                try FileManager.default.createDirectory(at: coversDirectory, withIntermediateDirectories: true)
+                let url = coversDirectory.appendingPathComponent(filename)
+                try cover.jpeg.write(to: url, options: .atomic)
+                added.append(url)
+                saved.coverFilename = filename
+                saved.palette = cover.palette
+            } else if saved.coverFilename == nil {
+                saved.palette = nil
+            }
+            if let epub {
+                let filename = UUID().uuidString + ".epub"
+                try FileManager.default.createDirectory(at: filesDirectory, withIntermediateDirectories: true)
+                let url = filesDirectory.appendingPathComponent(filename)
+                added.append(url)
+                try FileManager.default.copyItem(at: epub, to: url)
+                saved.reading = BookReading(filename: filename)
+            }
+
+            var next = books
+            if let index = next.firstIndex(where: { $0.id == saved.id }) {
+                next[index] = saved
+            } else {
+                next.append(saved)
+            }
             try commit(next)
         } catch {
-            if cover != nil { removeCoverFile(saved.coverFilename) }
+            added.forEach(removeFile)
             throw error
         }
     }
@@ -114,19 +135,23 @@ final class BookLibrary {
         guard state == .ready else { throw LibraryError.unavailable }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try JSONEncoder().encode(Archive(books: next)).write(to: fileURL, options: .atomic)
-        let kept = Set(next.compactMap(\.coverFilename))
-        let dropped = books.compactMap(\.coverFilename).filter { !kept.contains($0) }
+        let kept = Set(next.flatMap(storedFiles))
+        let dropped = books.flatMap(storedFiles).filter { !kept.contains($0) }
         books = next
-        dropped.forEach(removeCoverFile)
+        dropped.forEach(removeFile)
     }
 
-    private func removeCoverFile(_ filename: String?) {
-        guard let filename else { return }
-        try? FileManager.default.removeItem(at: coversDirectory.appendingPathComponent(filename))
+    private func storedFiles(of book: Book) -> [URL] {
+        [coverURL(for: book), epubURL(for: book)].compactMap(\.self)
+    }
+
+    private func removeFile(_ url: URL) {
+        try? FileManager.default.removeItem(at: url)
     }
 
     private var fileURL: URL { directory.appendingPathComponent("library.json") }
     private var coversDirectory: URL { directory.appendingPathComponent("covers", isDirectory: true) }
+    private var filesDirectory: URL { directory.appendingPathComponent("files", isDirectory: true) }
 
     private nonisolated struct Archive: Codable {
         var version = 1
