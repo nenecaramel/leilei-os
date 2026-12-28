@@ -22,12 +22,60 @@ nonisolated struct BookHighlight: Codable, Identifiable, Equatable, Sendable {
     var text: String
     var page: Int?
     var createdAt = Date.now
-    // Shelves saved before the reader existed lack everything below, and a
-    // missing key fails to decode unless the property is optional.
-    var note: String?
+    var notes: [BookNote] = []
     var color: BookHighlightColor?
     /// Where the text sits in the book. Hand-written highlights have none.
     var anchor: BookAnchor?
+
+    /// As it is stored: no blank notes, and the rest by day.
+    var tidied: BookHighlight {
+        var highlight = self
+        highlight.notes = notes
+            .map { note in
+                var note = note
+                note.text = note.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                return note
+            }
+            .filter { !$0.text.isEmpty }
+            .sorted { $0.createdAt < $1.createdAt }
+        return highlight
+    }
+}
+
+nonisolated extension BookHighlight {
+    private enum OlderKeys: String, CodingKey { case note }
+
+    /// Older shelves lack some of the keys, or hold a single note as plain
+    /// text. That one was hers, from the day of the highlight.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        text = try values.decode(String.self, forKey: .text)
+        page = try values.decodeIfPresent(Int.self, forKey: .page)
+        createdAt = try values.decode(Date.self, forKey: .createdAt)
+        color = try values.decodeIfPresent(BookHighlightColor.self, forKey: .color)
+        anchor = try values.decodeIfPresent(BookAnchor.self, forKey: .anchor)
+        if let notes = try values.decodeIfPresent([BookNote].self, forKey: .notes) {
+            self.notes = notes
+        } else if let note = try decoder.container(keyedBy: OlderKeys.self).decodeIfPresent(String.self, forKey: .note) {
+            notes = [BookNote(id: id, author: .leilei, text: note, createdAt: createdAt)]
+        }
+    }
+}
+
+/// Signed like diary comments.
+nonisolated enum BookNoteAuthor: String, Codable, CaseIterable, Identifiable, Sendable {
+    case leilei = "L"
+    case claude = "C"
+
+    var id: String { rawValue }
+}
+
+nonisolated struct BookNote: Codable, Identifiable, Equatable, Sendable {
+    var id = UUID()
+    var author: BookNoteAuthor
+    var text: String
+    var createdAt = Date.now
 }
 
 nonisolated enum BookHighlightColor: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -98,6 +146,22 @@ nonisolated struct Book: Codable, Identifiable, Equatable, Sendable {
     /// A position in words: its page, or a percent while pages are unknown.
     func place(at progress: Double) -> String {
         page(at: progress).map { "p. \($0)" } ?? "\(Int(progress * 100))%"
+    }
+
+    /// Where a highlight is from: its chapter and page, as far as known.
+    func place(of highlight: BookHighlight) -> String? {
+        if let page = highlight.page { return "p. \(page)" }
+        guard let anchor = highlight.anchor else { return nil }
+        return [anchor.chapter, anchor.progress.map { place(at: $0) }].compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// A highlight with its source and notes, to be read outside the app.
+    func quote(_ highlight: BookHighlight) -> String {
+        let name = author.isEmpty ? title : "\(title), \(author)"
+        let source = [name, place(of: highlight) ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        let day = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
+        let notes = highlight.notes.map { "\n\n\($0.author.rawValue) · \($0.createdAt.formatted(day))\n\($0.text)" }
+        return "“\(highlight.text)”\n— \(source)" + notes.joined()
     }
 
     mutating func saveHighlight(_ highlight: BookHighlight) {

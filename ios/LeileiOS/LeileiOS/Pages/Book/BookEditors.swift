@@ -192,29 +192,34 @@ struct BookReviewSheet: View {
     }
 }
 
-/// A highlight made in the reader keeps the book's own words; only its note
+/// A highlight made in the reader keeps the book's own words; only its notes
 /// and color change here.
 struct BookHighlightSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var draft: BookHighlight
     @State private var page: String
-    @State private var note: String
     @State private var deleteFailure: String?
+    @State private var isCopied = false
+    @FocusState private var focusedNote: BookNote.ID?
+    private let book: Book?
     private let original: BookHighlight?
     private let onSave: (BookHighlight) throws -> Void
     private let onDelete: (() throws -> Void)?
 
     init(
+        book: Book?,
         highlight: BookHighlight?,
         onSave: @escaping (BookHighlight) throws -> Void,
         onDelete: (() throws -> Void)? = nil
     ) {
-        let draft = highlight ?? BookHighlight(text: "")
+        var draft = highlight ?? BookHighlight(text: "")
+        self.book = book
         original = highlight
+        // Ready to write in; left blank, it is not saved.
+        if draft.notes.isEmpty { draft.notes = [BookNote(author: .leilei, text: "")] }
         _draft = State(initialValue: draft)
         _page = State(initialValue: draft.page.map(String.init) ?? "")
-        _note = State(initialValue: draft.note ?? "")
         self.onSave = onSave
         self.onDelete = onDelete
     }
@@ -235,11 +240,30 @@ struct BookHighlightSheet: View {
                             .lineSpacing(5)
                             .textSelection(.enabled)
                     }
-                    BookHighlightColorPicker(color: $draft.color)
+                    HStack {
+                        BookHighlightColorPicker(color: $draft.color)
+                        Spacer()
+                        if let book, !edited.text.isEmpty {
+                            copyButton(book)
+                        }
+                    }
+                }
+                ForEach($draft.notes) { $note in
+                    Section {
+                        BookNoteHeader(note: $note) {
+                            draft.notes.removeAll { $0.id == note.id }
+                        }
+                        TextField("Note", text: $note.text, axis: .vertical)
+                            .lineLimit(2...)
+                            .focused($focusedNote, equals: note.id)
+                    }
                 }
                 Section {
-                    TextField("Note", text: $note, axis: .vertical)
-                        .lineLimit(3...)
+                    Button("Add Note", systemImage: "plus") {
+                        let note = BookNote(author: .leilei, text: "")
+                        draft.notes.append(note)
+                        focusedNote = note.id
+                    }
                 }
                 if let onDelete {
                     Section {
@@ -265,15 +289,66 @@ struct BookHighlightSheet: View {
         )
     }
 
+    private func copyButton(_ book: Book) -> some View {
+        Button {
+            UIPasteboard.general.string = book.quote(edited)
+            isCopied = true
+        } label: {
+            Image(systemName: isCopied ? "checkmark" : "square.on.square")
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .padding(.trailing, -12)
+        .accessibilityLabel(isCopied ? "Copied" : "Copy")
+        .task(id: isCopied) {
+            guard isCopied else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            isCopied = false
+        }
+    }
+
     private var edited: BookHighlight {
-        var highlight = draft
+        var highlight = draft.tidied
         if draft.anchor == nil {
             highlight.text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
             highlight.page = Int(page).flatMap { $0 > 0 ? $0 : nil }
         }
-        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        highlight.note = note.isEmpty ? nil : note
         return highlight
+    }
+}
+
+/// Who wrote a note and when. Both can be set, for notes brought in by hand.
+private struct BookNoteHeader: View {
+    @Binding var note: BookNote
+    let onDelete: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Picker("Author", selection: $note.author) {
+                ForEach(BookNoteAuthor.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 88)
+
+            DatePicker("Date", selection: $note.createdAt, in: ...Date.now, displayedComponents: .date)
+                .labelsHidden()
+
+            Spacer(minLength: 0)
+
+            Button(action: onDelete) {
+                Image(systemName: "trash")
+                    .font(.footnote)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .padding(.trailing, -12)
+            .accessibilityLabel("Delete Note")
+        }
     }
 }
 

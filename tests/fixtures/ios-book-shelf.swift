@@ -32,6 +32,7 @@ struct Checks {
         try readerSettings()
         detours()
         pageCounts()
+        try notes()
         print("Book shelf PASS")
     }
 
@@ -364,10 +365,10 @@ struct Checks {
         var early = BookHighlight(text: "early", createdAt: day("2026-01-03"), anchor: BookAnchor(locator: "1", chapter: "One", progress: 0.1))
         ordered.saveHighlight(early)
         check(ordered.highlightsInReadingOrder.map(\.text) == ["early", "late", "hand"], "reading order")
-        early.note = "mine"
+        early.notes = [BookNote(author: .claude, text: "mine")]
         early.color = .blue
         ordered.saveHighlight(early)
-        check(ordered.highlights.count == 3 && ordered.highlightsInReadingOrder[0].note == "mine", "edits in place")
+        check(ordered.highlights.count == 3 && ordered.highlightsInReadingOrder[0].notes.map(\.text) == ["mine"], "edits in place")
     }
 
     /// The exact shape written before books could be read in the app.
@@ -385,6 +386,58 @@ struct Checks {
         library.load()
         check(library.state == .ready && library.books.count == 1, "older shelf opens")
         check(library.books[0].highlights[0].page == 12 && library.books[0].reading == nil, "older shelf keeps its data")
+        check(library.books[0].highlights[0].notes.isEmpty, "no note, no notes")
+    }
+
+    /// A highlight used to hold one note without an author or a date.
+    static func notes() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("notes-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let json = """
+        {"version":1,"books":[{"id":"28010000-0000-4000-8000-0000000000B0","title":"地下室手记","author":"陀思妥耶夫斯基",\
+        "status":"reading","addedAt":820158030.8,"review":"","isSample":false,"pageCount":218,\
+        "highlights":[{"id":"5AD90BB5-0B57-47DF-B852-C8B2BAF01674","text":"意识太过丰富，这是一种病","color":"pink",\
+        "note":"旧的","createdAt":820158094.1,"anchor":{"locator":"{}","chapter":"地下室","progress":0.04}}]}]}
+        """
+        let file = root.appendingPathComponent("library.json")
+        try Data(json.utf8).write(to: file)
+        let library = BookLibrary(directory: root)
+        library.load()
+        check(library.state == .ready, "shelf with an old note opens")
+        var highlight = library.books[0].highlights[0]
+        check(highlight.color == .pink && highlight.anchor?.chapter == "地下室", "the rest is kept")
+        check(highlight.notes.map(\.text) == ["旧的"], "old note carried over")
+        check(highlight.notes[0].author == .leilei && highlight.notes[0].createdAt == highlight.createdAt, "hers, from that day")
+
+        // More notes, each with its own author and day, survive a restart.
+        highlight.notes.append(BookNote(author: .claude, text: "不算病", createdAt: day("2026-12-30")))
+        try library.update(library.books[0].id) { $0.saveHighlight(highlight) }
+        let reopened = BookLibrary(directory: root)
+        reopened.load()
+        check(reopened.books[0].highlights[0].notes == highlight.notes, "notes survive")
+        let stored = try String(contentsOf: file, encoding: .utf8)
+        check(!stored.contains("\"note\":"), "stored in one place only")
+
+        // Blank notes are not kept, and an earlier day moves a note up.
+        highlight.notes.append(BookNote(author: .leilei, text: " \n", createdAt: day("2026-12-31")))
+        highlight.notes.append(BookNote(author: .leilei, text: " 早 ", createdAt: day("2020-01-01")))
+        check(highlight.tidied.notes.map(\.text) == ["早", "旧的", "不算病"], "tidied")
+
+        // Copied with everything needed to know where it is from.
+        var book = reopened.books[0]
+        let noon = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 30, hour: 12))!
+        book.highlights[0].notes = [BookNote(author: .claude, text: "不算病", createdAt: noon)]
+        check(book.quote(book.highlights[0]) == """
+        “意识太过丰富，这是一种病”
+        — 地下室手记, 陀思妥耶夫斯基 · 地下室 · p. 9
+
+        C · 2026-12-30
+        不算病
+        """, "quote with source and notes")
+        book.author = ""
+        check(book.quote(BookHighlight(text: "t", page: 3)) == "“t”\n— 地下室手记 · p. 3", "written by hand")
+        check(book.quote(BookHighlight(text: "t")) == "“t”\n— 地下室手记", "no place known")
     }
 
     static func readerSettings() throws {
