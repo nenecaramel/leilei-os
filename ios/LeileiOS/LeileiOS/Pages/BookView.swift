@@ -132,7 +132,7 @@ struct BookView: View {
             .padding(.top, 8)
             .padding(.bottom, 40)
         }
-        .dissolvesAboveBottomBar()
+        .dissolvesAboveBottomBar(fade: 24)
     }
 
     private var filters: some View {

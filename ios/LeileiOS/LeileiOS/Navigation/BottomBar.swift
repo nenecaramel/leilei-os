@@ -162,10 +162,11 @@ extension View {
 
     /// Fades a page without a search field just above the bottom bar, and lets
     /// its last line scroll clear of the fade.
-    func dissolvesAboveBottomBar() -> some View {
+    func dissolvesAboveBottomBar(fade: CGFloat = 56) -> some View {
         modifier(PageBottomDissolve(
+            fade: fade,
             empty: BottomBar.systemToolbarMargin - BottomBar.contentGap,
-            endMargin: 48
+            endMargin: fade - BottomBar.contentGap
         ))
     }
 }
@@ -173,6 +174,7 @@ extension View {
 private struct PageBottomDissolve: ViewModifier {
     @Environment(\.bottomBarIsShown) private var bottomBarIsShown
 
+    var fade: CGFloat = 56
     let empty: CGFloat
     var endMargin: CGFloat = 0
 
@@ -187,7 +189,7 @@ private struct PageBottomDissolve: ViewModifier {
             .scrollEdgeEffectStyle(.soft, for: .top)
             .mask {
                 SoftBottomEdge(
-                    fade: bottomBarIsShown ? 56 : 0,
+                    fade: bottomBarIsShown ? fade : 0,
                     empty: bottomBarIsShown ? empty : 0
                 )
                 .ignoresSafeArea()
