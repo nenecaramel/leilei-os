@@ -167,17 +167,22 @@ struct PageContainer: View {
                         .environment(\.pageIsSelected, page == selectedPage)
                         .environment(\.bottomBarClearance, BottomBar.height)
                         .padding(.bottom, pageBottomPadding(page))
-                        .background { TransparentTabContainer() }
+                        .background { BareTabContainer() }
                         .toolbarVisibility(.hidden, for: .tabBar)
                 }
             }
 
             Tab(value: PageSlot.sidebar) {
-                Group {
+                // Never empty: an empty tab loses the hidden-bar preference and
+                // the system bar comes back while the next page appears.
+                ZStack {
+                    Color.clear
+
                     if !selectedPage.isBottomBarPage {
                         navigationPage(selectedPage)
                     }
                 }
+                .background { BareTabContainer() }
                 .toolbarVisibility(.hidden, for: .tabBar)
             }
         }

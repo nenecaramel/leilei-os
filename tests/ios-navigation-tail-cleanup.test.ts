@@ -81,6 +81,18 @@ test("the bottom bar never resizes the chat while the keyboard opens", () => {
   assert.match(chat, /isComposerFocused: isComposerFocused/);
 });
 
+test("the system tab bar is off from the first mount of every tab", () => {
+  const container = readFileSync(navigationRoot + "PageContainer.swift", "utf8");
+  const pages = container.slice(container.indexOf("private var pages: some View {"), container.indexOf("private var pageEdgeFade"));
+  const tabs = pages.match(/\bTab\(value:/g)?.length;
+  assert.equal(tabs, 2);
+  assert.equal(pages.match(/\.background \{ BareTabContainer\(\) \}/g)?.length, tabs);
+  assert.equal(pages.match(/\.toolbarVisibility\(\.hidden, for: \.tabBar\)/g)?.length, tabs);
+  assert.match(pages, /ZStack \{\s*Color\.clear\s*if !selectedPage\.isBottomBarPage/, "an empty tab brings the system bar back");
+  const bar = readFileSync(navigationRoot + "BottomBar.swift", "utf8");
+  assert.match(bar, /setTabBarHidden\(true, animated: false\)/);
+});
+
 test("pages kept alive behind the bottom bar refresh when they are opened again", () => {
   const container = readFileSync(navigationRoot + "PageContainer.swift", "utf8");
   assert.match(container, /\.environment\(\\\.pageIsSelected, page == selectedPage\)/);
