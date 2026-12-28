@@ -14,10 +14,9 @@ nonisolated enum BookSpineText {
     }
 
     static let uprightAdvance = 1.1
-    static let sidewaysAdvance = 0.6
     static let sidewaysPadding = 0.35
 
-    private static let smallestSize = 7.5
+    private static let comfortableSize = 7.5
     private static let largestSize = 15.0
 
     static func tokens(_ text: String) -> [Token] {
@@ -52,13 +51,31 @@ nonisolated enum BookSpineText {
         tokens.reduce(0) { total, token in
             switch token {
             case .upright: total + uprightAdvance
-            case .sideways(let word): total + Double(word.count) * sidewaysAdvance + sidewaysPadding
+            case .sideways(let word): total + advance(word) + sidewaysPadding
+            }
+        }
+    }
+
+    /// Chinese characters need more room to stay legible than letters do.
+    private static func smallestSize(_ tokens: [Token]) -> Double {
+        tokens.contains { if case .upright = $0 { true } else { false } } ? 6.5 : 5.8
+    }
+
+    /// Wide enough for the system font at spine sizes with bold text turned on.
+    private static func advance(_ word: some StringProtocol) -> Double {
+        word.reduce(0) { total, character in
+            switch character {
+            case "i", "j", "l", "I", " ", ".", ",", "'", "’", ":", ";", "!", "|": total + 0.34
+            case "f", "r", "t", "-", "(", ")", "[", "]": total + 0.45
+            case "m", "w", "M", "W", "@": total + 0.95
+            case _ where character.isUppercase || character.isNumber: total + 0.74
+            default: total + 0.66
             }
         }
     }
 
     static func fit(_ text: String, width: Double, height: Double) -> Fit {
-        let preferred = min(max(width * 0.52, smallestSize), largestSize)
+        let preferred = min(max(width * 0.52, comfortableSize), largestSize)
         let full = tokens(text)
 
         func size(_ tokens: [Token]) -> Double {
@@ -71,20 +88,49 @@ nonisolated enum BookSpineText {
         // A long subtitle would make the title itself unreadable.
         if let end = text.firstIndex(where: { "：:（(——".contains($0) }) {
             let short = tokens(String(text[..<end]))
-            if !short.isEmpty, size(short) >= smallestSize {
+            if !short.isEmpty, size(short) >= smallestSize(short) {
                 return Fit(tokens: short, fontSize: size(short))
             }
         }
-        if size(full) >= smallestSize {
+        let smallest = smallestSize(full)
+        if size(full) >= smallest {
             return Fit(tokens: full, fontSize: size(full))
         }
-        return Fit(tokens: truncated(full, length: height / smallestSize), fontSize: smallestSize)
+        return Fit(tokens: truncated(full, length: height / smallest), fontSize: smallest)
     }
 
-    /// The full name when it fits, otherwise the first author's surname.
+    /// The part of `height` that goes to the author. The title keeps most of
+    /// it; both get smaller before either is cut.
+    static func authorHeight(title: String, author: String, width: Double, height: Double) -> Double {
+        guard !tokens(author).isEmpty else { return 0 }
+        let least = height * 0.25
+        let titleTokens = fit(title, width: width, height: height - least).tokens
+        for name in shorterNames(author).map(tokens) {
+            let size = min(comfortableSize, height / (length(titleTokens) + length(name)))
+            if size >= max(smallestSize(titleTokens), smallestSize(name)) {
+                return max(least, length(name) * size)
+            }
+        }
+        return least
+    }
+
+    /// The longest form of the name that fits.
     static func author(_ name: String, height: Double) -> String {
-        guard length(tokens(name)) * smallestSize > height else { return name }
+        let names = shorterNames(name)
+        // Dividing a height and multiplying it back can lose a hair.
+        return names.first { name in
+            let tokens = tokens(name)
+            return length(tokens) * smallestSize(tokens) <= height + 0.001
+        } ?? names[names.count - 1]
+    }
+
+    /// All authors, the first one, and the first one's surname.
+    private static func shorterNames(_ name: String) -> [String] {
         let first = name.split { ",，、;；/&".contains($0) }.first.map(String.init) ?? name
+        return [name, first.trimmingCharacters(in: .whitespaces), surname(of: first)]
+    }
+
+    private static func surname(of first: String) -> String {
         let parts = first.split { "·・•".contains($0) }
         if parts.count > 1, let surname = parts.last {
             return surname.trimmingCharacters(in: .whitespaces)
@@ -106,11 +152,10 @@ nonisolated enum BookSpineText {
             }
             if case .sideways(let word) = token {
                 let room = limit - length(kept) - uprightAdvance - sidewaysPadding
-                let count = Int(room / sidewaysAdvance)
-                if count > 0 {
-                    let part = word.prefix(count).trimmingCharacters(in: .whitespaces)
-                    if !part.isEmpty { kept.append(.sideways(part)) }
-                }
+                var part = word[...]
+                while advance(part) > room { part.removeLast() }
+                let shown = part.trimmingCharacters(in: .whitespaces)
+                if !shown.isEmpty { kept.append(.sideways(shown)) }
             }
             break
         }

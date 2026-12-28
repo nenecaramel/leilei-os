@@ -112,7 +112,7 @@ struct BookEditorSheet: View {
         let book = edited
         let coverURL = previewURL ?? library.coverURL(for: book)
         return HStack(alignment: .bottom, spacing: 24) {
-            BookSpineView(book: book, coverURL: coverURL)
+            BookSpineView(book: book)
             BookCoverView(book: book, coverURL: coverURL)
                 .frame(width: 110)
         }

@@ -200,25 +200,38 @@ struct BookView: View {
 
     private func spines(_ books: [Book]) -> some View {
         let spacing = 1.5
+        let available = shelfWidth - 12
         // Nothing is placed before the first layout pass reports a width.
         let rows = shelfWidth > 0
-            ? BookShelf.rows(
-                widths: books.map { BookSpine($0).width },
-                available: shelfWidth - 12,
-                spacing: spacing
-            )
+            ? BookShelf.rows(widths: books.map { BookSpine($0).width }, available: available, spacing: spacing)
             : []
 
         return VStack(spacing: 22) {
             ForEach(rows, id: \.lowerBound) { row in
+                let shelf = Array(books[row])
+                // Books being read are taken out often enough to stand loosely.
+                let leaningGap = row.upperBound == books.count && books.first?.status == .reading
+                    ? BookShelf.leaningGap(
+                        sizes: shelf.map(BookSpine.init).map { CGSize(width: $0.width, height: $0.height) },
+                        available: available,
+                        spacing: spacing
+                    )
+                    : nil
+
                 VStack(spacing: 0) {
                     HStack(alignment: .bottom, spacing: spacing) {
-                        ForEach(books[row]) { book in
+                        ForEach(shelf) { book in
+                            let gap = book.id == shelf.last?.id ? leaningGap : nil
                             NavigationLink(value: book.id) {
-                                BookSpineView(book: book, coverURL: library.coverURL(for: book))
+                                BookSpineView(book: book)
                             }
                             .buttonStyle(PulledBookButtonStyle())
                             .accessibilityValue(book.shelfPercent.map { "\($0)%" } ?? "")
+                            .rotationEffect(
+                                .degrees(gap == nil ? 0 : -BookShelf.leaningAngle),
+                                anchor: .bottomLeading
+                            )
+                            .padding(.leading, gap.map { $0 - spacing } ?? 0)
                         }
                     }
                     .padding(.horizontal, 6)
@@ -226,8 +239,8 @@ struct BookView: View {
 
                     ShelfBoard()
 
-                    if books[row].contains(where: { $0.shelfPercent != nil }) {
-                        shelfLabels(books[row], spacing: spacing)
+                    if shelf.contains(where: { $0.shelfPercent != nil }) {
+                        shelfLabels(shelf, spacing: spacing, leaningGap: leaningGap)
                     }
                 }
             }
@@ -235,7 +248,7 @@ struct BookView: View {
     }
 
     /// How far each book on the board has been read, right under its spine.
-    private func shelfLabels(_ books: ArraySlice<Book>, spacing: Double) -> some View {
+    private func shelfLabels(_ books: [Book], spacing: Double, leaningGap: Double?) -> some View {
         HStack(spacing: spacing) {
             ForEach(books) { book in
                 Text(book.shelfPercent.map { "\($0)%" } ?? "")
@@ -244,6 +257,7 @@ struct BookView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize()
                     .frame(width: BookSpine(book).width)
+                    .padding(.leading, book.id == books.last?.id ? leaningGap.map { $0 - spacing } ?? 0 : 0)
             }
         }
         .padding(.horizontal, 6)

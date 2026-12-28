@@ -2,73 +2,56 @@ import SwiftUI
 
 struct BookSpineView: View {
     let book: Book
-    let coverURL: URL?
 
     var body: some View {
         let spine = BookSpine(book)
-        let isArt = spine.pattern == .art && coverURL != nil
-        let isBand = spine.pattern == .band
-        // The foot holds the cover strip or the author's band.
-        let footHeight = spine.height * (isArt ? 0.38 : isBand ? 0.3 : 0)
-        let bodyHeight = spine.height - footHeight
 
         VStack(spacing: 0) {
-            face(spine, height: bodyHeight, showsAuthor: !isArt && !isBand)
-                .frame(width: spine.width, height: bodyHeight)
-                .background(spine.palette.main.color)
-
-            if isArt, let coverURL {
-                // The left edge of a cover is what wraps around a real spine.
-                Color.clear
-                    .overlay(alignment: .leading) {
-                        BookCoverImage(url: coverURL)
-                            .frame(width: spine.height * 0.69, height: footHeight)
-                    }
-                    .frame(width: spine.width, height: footHeight)
-                    .clipped()
-            } else if isBand {
-                VerticalBookText(
-                    text: BookSpineText.author(book.author, height: footHeight - 14),
-                    width: spine.width * 0.8,
-                    height: footHeight - 14,
-                    weight: .regular
-                )
-                .foregroundStyle(spine.bandInk.color)
-                .frame(width: spine.width, height: footHeight)
-                .background(spine.palette.accent.color)
+            if spine.pattern == .band {
+                banded(spine)
+            } else {
+                plain(spine)
             }
         }
+        .frame(width: spine.width, height: spine.height)
+        .background(spine.palette.main.color)
         .overlay { SpineShading() }
         .clipShape(.rect(cornerRadius: 1.5))
-        // Clipping hides the rest of the cover but leaves it tappable.
+        .background(alignment: .top) { flags(spine) }
         .contentShape([.interaction, .accessibility], .rect)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(book.author.isEmpty ? book.title : "\(book.title), \(book.author)")
     }
 
-    private func face(_ spine: BookSpine, height: Double, showsAuthor: Bool) -> some View {
+    /// The author stands on a band in the second color.
+    @ViewBuilder
+    private func banded(_ spine: BookSpine) -> some View {
+        let insets = (top: 9.0, middle: 5.0, foot: 7.0)
+        let room = spine.height - insets.top - insets.middle - insets.foot * 2
+        let authorHeight = authorHeight(spine, room: room)
+        let footHeight = max(authorHeight, room * 0.25) + insets.foot * 2
+
+        title(spine, height: room - max(authorHeight, room * 0.25))
+            .padding(.top, insets.top)
+            .frame(width: spine.width, height: spine.height - footHeight, alignment: .top)
+            .foregroundStyle(spine.ink.color)
+        author(spine, height: authorHeight)
+            .frame(width: spine.width, height: footHeight)
+            .foregroundStyle(spine.bandInk.color)
+            .background(spine.palette.accent.color)
+    }
+
+    private func plain(_ spine: BookSpine) -> some View {
         let hasRules = spine.pattern == .rules
         let inset = hasRules ? 18.0 : 10.0
-        let room = height - inset * 2
-        let authorHeight = showsAuthor && !book.author.isEmpty ? room * 0.3 : 0
+        let room = spine.height - inset * 2 - 8
+        let authorHeight = authorHeight(spine, room: room)
 
         return VStack(spacing: 0) {
-            VerticalBookText(
-                text: book.title,
-                width: spine.width,
-                height: room - authorHeight - (authorHeight > 0 ? 8 : 0),
-                weight: .semibold
-            )
+            title(spine, height: room - authorHeight)
             Spacer(minLength: 0)
-            if authorHeight > 0 {
-                VerticalBookText(
-                    text: BookSpineText.author(book.author, height: authorHeight),
-                    width: spine.width * 0.7,
-                    height: authorHeight,
-                    weight: .regular
-                )
+            author(spine, height: authorHeight)
                 .opacity(0.85)
-            }
         }
         .padding(.vertical, inset)
         .foregroundStyle(spine.ink.color)
@@ -82,6 +65,35 @@ struct BookSpineView: View {
                 .padding(.vertical, 8)
             }
         }
+    }
+
+    private func authorHeight(_ spine: BookSpine, room: Double) -> Double {
+        BookSpineText.authorHeight(title: book.title, author: book.author, width: spine.width, height: room)
+    }
+
+    private func title(_ spine: BookSpine, height: Double) -> some View {
+        VerticalBookText(text: book.title, width: spine.width, height: height, weight: .semibold)
+    }
+
+    private func author(_ spine: BookSpine, height: Double) -> some View {
+        VerticalBookText(
+            text: BookSpineText.author(book.author, height: height),
+            width: spine.width * 0.75,
+            height: height,
+            weight: .regular
+        )
+    }
+
+    private func flags(_ spine: BookSpine) -> some View {
+        HStack(spacing: BookSpine.flagGap) {
+            ForEach(Array(BookSpine.flags(for: book, width: spine.width).enumerated()), id: \.offset) { _, color in
+                Rectangle()
+                    .fill(Color(uiColor: color.uiColor))
+                    .frame(width: BookSpine.flagWidth, height: 10)
+            }
+        }
+        // The rest is behind the spine, between the pages.
+        .offset(y: -5)
     }
 
     private func rule(_ spine: BookSpine) -> some View {

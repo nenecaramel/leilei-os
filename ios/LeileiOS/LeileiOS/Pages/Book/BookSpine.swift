@@ -7,8 +7,6 @@ nonisolated struct BookSpine: Equatable {
         case plain
         case band
         case rules
-        /// The lower part shows a strip of the real cover.
-        case art
     }
 
     static let widthRange = 16.0...46.0
@@ -33,10 +31,23 @@ nonisolated struct BookSpine: Equatable {
 
         let patterns: [Pattern] = book.coverFilename == nil
             ? [.plain, .band, .rules]
-            : [.art, .plain, .art, .band]
+            : [.band, .plain, .band, .band]
         pattern = patterns[Int(bytes.2) % patterns.count]
         ink = palette.main.ink(preferring: palette.accent)
         bandInk = palette.accent.ink(preferring: palette.main)
+    }
+
+    static let flagWidth = 4.0
+    static let flagGap = 1.5
+
+    /// The page flags sticking out at the top, in the order of the book. When
+    /// there are more highlights than room, they are picked evenly.
+    static func flags(for book: Book, width: Double) -> [BookHighlightColor] {
+        let colors = book.highlightsInReadingOrder.map { $0.color ?? .yellow }
+        let room = min(max(Int((width - 3) / (flagWidth + flagGap)), 1), 5)
+        guard colors.count > room else { return colors }
+        guard room > 1 else { return Array(colors.suffix(1)) }
+        return (0..<room).map { colors[$0 * (colors.count - 1) / (room - 1)] }
     }
 
     private static let palettes: [BookPalette] = [
