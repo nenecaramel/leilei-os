@@ -1,10 +1,10 @@
 import Foundation
 
-enum MessageTimestampFormatter {
+nonisolated enum MessageTimestampFormatter {
     // Creating a formatter is slow and every visible row asks for one per
     // update, which stalled the slide back into a chat. DateFormatter is safe
     // to share between threads once configured.
-    nonisolated(unsafe) private static let localFormatter = makeFormatter(.autoupdatingCurrent)
+    private static let localFormatter = makeFormatter(.autoupdatingCurrent)
     // ISO8601DateFormatter resets itself on every call; this style does not.
     private static let fractionalStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     private static let standardStyle = Date.ISO8601FormatStyle()
