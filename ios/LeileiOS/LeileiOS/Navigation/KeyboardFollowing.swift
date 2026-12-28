@@ -2,15 +2,12 @@ import SwiftUI
 import UIKit
 
 /// How far the keyboard, or without one the home indicator, reaches up.
-private struct KeyboardReachKey: EnvironmentKey {
-    static let defaultValue: CGFloat = 0
-}
-
-private extension EnvironmentValues {
-    var keyboardReach: CGFloat {
-        get { self[KeyboardReachKey.self] }
-        set { self[KeyboardReachKey.self] = newValue }
-    }
+///
+/// An object, not an environment value: a new environment value makes every
+/// row of the transcript check its environment, for each step of the keyboard.
+@Observable
+private final class KeyboardReach {
+    var height: CGFloat = 0
 }
 
 /// A chat page that follows the keyboard frame by frame.
@@ -24,16 +21,16 @@ struct KeyboardFollowing<Content: View>: View {
     /// Stored, so that a moving keyboard does not re-evaluate the page.
     let content: Content
 
-    @State private var reach: CGFloat = 0
+    @State private var reach = KeyboardReach()
 
     var body: some View {
         content
-            .environment(\.keyboardReach, reach)
+            .environment(reach)
             .ignoresSafeArea(.keyboard)
             .background {
                 GeometryReader { geometry in
                     KeyboardSensor(reach: geometry.safeAreaInsets.bottom) { newReach, animation in
-                        withAnimation(animation) { reach = newReach }
+                        withAnimation(animation) { reach.height = newReach }
                     }
                 }
             }
@@ -142,7 +139,7 @@ private struct SystemKeyboardAnimation: CustomAnimation {
 
 /// Keeps the composer above whichever reaches higher, the bar or the keyboard.
 struct ComposerKeyboardGap: ViewModifier {
-    @Environment(\.keyboardReach) private var keyboardReach
+    @Environment(KeyboardReach.self) private var keyboardReach: KeyboardReach?
     @Environment(\.bottomBarTop) private var bottomBarTop
     @Environment(\.homeInset) private var homeInset
 
@@ -152,7 +149,7 @@ struct ComposerKeyboardGap: ViewModifier {
     func body(content: Content) -> some View {
         content.modifier(LaidOutPadding(bottom: max(
             bottomBarTop + aboveBar,
-            keyboardReach + aboveKeyboard
+            (keyboardReach?.height ?? 0) + aboveKeyboard
         ) - homeInset))
     }
 }
