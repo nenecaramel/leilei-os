@@ -79,7 +79,7 @@ struct BookDetailView: View {
                     try library.update(bookID) { $0.review = review }
                 }
             case .highlight(let highlight):
-                BookHighlightSheet(highlight: highlight) { saved in
+                BookHighlightSheet(book: library.book(bookID), highlight: highlight) { saved in
                     try library.update(bookID) { $0.saveHighlight(saved) }
                 }
             }
@@ -232,7 +232,7 @@ struct BookDetailView: View {
     }
 
     private func highlights(_ book: Book) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 22) {
             sectionHeader("Highlights", action: "Add") {
                 sheet = .highlight(nil)
             }
@@ -244,16 +244,28 @@ struct BookDetailView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(marked(highlight))
                         .lineSpacing(6)
-                    if let note = highlight.note {
-                        Text(note)
-                            .font(.subheadline)
-                            .lineSpacing(4)
-                            .padding(.vertical, 2)
-                    }
-                    if let place = place(of: highlight, in: book) {
+                    if let place = book.place(of: highlight) {
                         Text(place)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    }
+                    ForEach(highlight.notes) { note in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 5) {
+                                Text(note.author.rawValue)
+                                    .fontWeight(.medium)
+                                Text("·")
+                                    .foregroundStyle(.tertiary)
+                                Text(note.createdAt, format: .dateTime.year().month().day())
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.caption)
+                            Text(note.text)
+                                .font(.subheadline)
+                                .lineSpacing(4)
+                        }
+                        .padding(.top, 6)
+                        .accessibilityElement(children: .combine)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -265,7 +277,7 @@ struct BookDetailView: View {
                 .contextMenu {
                     Button("Edit", systemImage: "pencil") { sheet = .highlight(highlight) }
                     Button("Copy", systemImage: "doc.on.doc") {
-                        UIPasteboard.general.string = highlight.text
+                        UIPasteboard.general.string = book.quote(highlight)
                     }
                     Button("Delete", systemImage: "trash", role: .destructive) {
                         perform {
@@ -283,12 +295,6 @@ struct BookDetailView: View {
         var marked = AttributedString(highlight.text)
         marked.backgroundColor = Color(uiColor: (highlight.color ?? .yellow).uiColor).opacity(0.32)
         return marked
-    }
-
-    private func place(of highlight: BookHighlight, in book: Book) -> String? {
-        if let page = highlight.page { return "p. \(page)" }
-        guard let anchor = highlight.anchor else { return nil }
-        return [anchor.chapter, anchor.progress.map { book.place(at: $0) }].compactMap(\.self).joined(separator: " · ")
     }
 
     private func offerFinish() {
