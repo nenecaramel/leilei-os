@@ -115,6 +115,20 @@ struct Checks {
         }
         let subtitle = BookSpineText.fit("人类简史：从动物到上帝的漫长历史", width: 28, height: 100)
         check(subtitle.tokens == BookSpineText.tokens("人类简史"), "drops a long subtitle")
+
+        // A full name stays when there is room, otherwise only the surname does.
+        check(BookSpineText.author("加西亚·马尔克斯", height: 100) == "加西亚·马尔克斯", "full name fits")
+        for (name, surname) in [
+            ("加西亚·马尔克斯", "马尔克斯"), ("尤瓦尔・赫拉利", "赫拉利"), ("J·K·罗琳", "罗琳"),
+            ("Franz Kafka", "Kafka"), ("Virginia Woolf ", "Woolf"), ("Franz Kafka, Max Brod", "Kafka"),
+            ("加西亚·马尔克斯、尤瓦尔·赫拉利", "马尔克斯"),
+        ] {
+            check(BookSpineText.author(name, height: 34) == surname, "surname of \(name)")
+        }
+        // These put the surname first or have no shorter form.
+        for name in ["陀思妥耶夫斯基", "村上 春树 春树", "Dostoyevsky", "", "·"] {
+            check(BookSpineText.author(name, height: 20) == name, "keeps \(name)")
+        }
     }
 
     static func palettes() {

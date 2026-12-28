@@ -81,6 +81,21 @@ nonisolated enum BookSpineText {
         return Fit(tokens: truncated(full, length: height / smallestSize), fontSize: smallestSize)
     }
 
+    /// The full name when it fits, otherwise the first author's surname.
+    static func author(_ name: String, height: Double) -> String {
+        guard length(tokens(name)) * smallestSize > height else { return name }
+        let first = name.split { ",，、;；/&".contains($0) }.first.map(String.init) ?? name
+        let parts = first.split { "·・•".contains($0) }
+        if parts.count > 1, let surname = parts.last {
+            return surname.trimmingCharacters(in: .whitespaces)
+        }
+        // Undotted CJK names already start with the surname.
+        guard !first.contains(where: standsUpright),
+              let surname = first.split(whereSeparator: \.isWhitespace).last
+        else { return first.trimmingCharacters(in: .whitespaces) }
+        return String(surname)
+    }
+
     private static func truncated(_ tokens: [Token], length limit: Double) -> [Token] {
         let ellipsis = Token.upright("︙")
         var kept: [Token] = []

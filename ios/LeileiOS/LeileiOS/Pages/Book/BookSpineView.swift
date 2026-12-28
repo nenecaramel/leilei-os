@@ -28,7 +28,7 @@ struct BookSpineView: View {
                     .clipped()
             } else if isBand {
                 VerticalBookText(
-                    text: book.author,
+                    text: BookSpineText.author(book.author, height: footHeight - 14),
                     width: spine.width * 0.8,
                     height: footHeight - 14,
                     weight: .regular
@@ -62,7 +62,7 @@ struct BookSpineView: View {
             Spacer(minLength: 0)
             if authorHeight > 0 {
                 VerticalBookText(
-                    text: book.author,
+                    text: BookSpineText.author(book.author, height: authorHeight),
                     width: spine.width * 0.7,
                     height: authorHeight,
                     weight: .regular
