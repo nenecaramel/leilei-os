@@ -92,6 +92,8 @@ test("every scrolling page behind the bottom bar dissolves instead of being cut"
     ["Diary/Archive/DiaryArchivePresentation.swift", 2],
     ["Diary/Editors/DiaryEditorPresentation.swift", 1],
     ["Mind/MindItemDetail.swift", 1],
+    ["BookView.swift", 1],
+    ["Book/BookDetailView.swift", 1],
   ] as const) {
     assert.equal(readFileSync(pagesRoot + page, "utf8").match(/\.dissolvesAboveBottomBar\(\)/g)?.length, count, page);
   }

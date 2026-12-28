@@ -100,6 +100,7 @@ struct BookDetailView: View {
             .padding(.top, 12)
             .padding(.bottom, 48)
         }
+        .dissolvesAboveBottomBar()
     }
 
     private func header(_ book: Book) -> some View {
