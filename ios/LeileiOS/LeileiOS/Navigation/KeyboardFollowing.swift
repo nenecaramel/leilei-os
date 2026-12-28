@@ -86,7 +86,7 @@ private struct KeyboardSensor: UIViewRepresentable {
 private final class SystemKeyboardClock {
     private let layer: CALayer
     private let key: String
-    private let spring: Spring
+    private let curve: (TimeInterval) -> Double
     private var begin: CFTimeInterval?
 
     init?(layer: CALayer, key: String) {
@@ -94,13 +94,16 @@ private final class SystemKeyboardClock {
         self.layer = layer
         self.key = key
         if let system = animation as? CASpringAnimation {
-            spring = Spring(
+            let spring = Spring(
                 mass: system.mass,
                 stiffness: system.stiffness,
                 damping: system.damping
             )
+            curve = { spring.value(target: 1.0, time: $0) }
         } else {
-            spring = Spring(duration: animation.duration, bounce: 0)
+            // Letting go of a dragged keyboard uses a short plain curve.
+            let duration = max(animation.duration, 0.001)
+            curve = { UnitCurve.easeInOut.value(at: min($0 / duration, 1)) }
         }
     }
 
@@ -112,10 +115,7 @@ private final class SystemKeyboardClock {
             begin = resolved
         }
         guard let begin else { return 0 }
-        return spring.value(
-            target: 1.0,
-            time: max(0, CACurrentMediaTime() - begin + displayDelay)
-        )
+        return curve(max(0, CACurrentMediaTime() - begin + displayDelay))
     }
 }
 
