@@ -86,6 +86,19 @@ nonisolated struct Book: Codable, Identifiable, Equatable, Sendable {
         reading?.progress = min(max(progress, 0), 1)
     }
 
+    /// Imported, but nobody has said how long it is.
+    var needsPageCount: Bool { reading != nil && pageCount == nil }
+
+    /// The page at a position in the book, from 0 to 1.
+    func page(at progress: Double) -> Int? {
+        pageCount.map { min(Int(progress * Double($0)) + 1, $0) }
+    }
+
+    /// A position in words: its page, or a percent while pages are unknown.
+    func place(at progress: Double) -> String {
+        page(at: progress).map { "p. \($0)" } ?? "\(Int(progress * 100))%"
+    }
+
     mutating func saveHighlight(_ highlight: BookHighlight) {
         if let index = highlights.firstIndex(where: { $0.id == highlight.id }) {
             highlights[index] = highlight

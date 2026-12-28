@@ -89,7 +89,7 @@ struct BookReaderView: View {
             if let detour = session.detour {
                 // Takes the title's place, so it never covers the text.
                 Button { session.endDetour() } label: {
-                    Label("Back to \(detour.percent)%", systemImage: "arrow.uturn.backward")
+                    Label("Back to \(session.book?.place(at: detour.progress) ?? "")", systemImage: "arrow.uturn.backward")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Color.primary)
                         .padding(12)
@@ -102,8 +102,16 @@ struct BookReaderView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 16)
-            Text(session.percent.map { "\($0)%" } ?? "")
-                .monospacedDigit()
+            if let book = session.book, let progress = session.progress {
+                if let page = book.page(at: progress), let pages = book.pageCount {
+                    Text("\(page) / \(pages)")
+                        .monospacedDigit()
+                        .accessibilityLabel("Page \(page) of \(pages)")
+                } else {
+                    Text(book.place(at: progress))
+                        .monospacedDigit()
+                }
+            }
         }
         .font(.system(size: 11))
         .foregroundStyle(.secondary)

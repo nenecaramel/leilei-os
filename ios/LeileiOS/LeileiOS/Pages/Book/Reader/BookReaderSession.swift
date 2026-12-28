@@ -42,13 +42,14 @@ final class BookReaderSession {
     }
 
     let bookID: Book.ID
+    var book: Book? { library.book(bookID) }
 
     private(set) var state: State = .opening
     private(set) var chapters: [BookChapter] = []
     private(set) var currentChapter: BookChapter.ID?
     private(set) var chapterTitle: String?
     /// Nil until the first page is up.
-    private(set) var percent: Int?
+    private(set) var progress: Double?
     private(set) var detour: BookDetour?
     private var isDark = false
     var controlsVisible = true
@@ -317,7 +318,7 @@ extension BookReaderSession: EPUBNavigatorDelegate {
         // The reported position is the top of the page, which never gets to 1.
         let isEnd = (self.navigator?.viewport?.progression.upperBound ?? 0) > 0.9999
         let progress = isEnd ? 1 : (locator.locations.totalProgression ?? 0)
-        percent = Int(progress * 100)
+        self.progress = progress
         showChapter(at: locator)
 
         if hasLanded, !settingsPresented, panel == nil {
