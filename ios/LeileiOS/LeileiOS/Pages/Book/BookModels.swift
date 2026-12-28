@@ -1,9 +1,10 @@
 import Foundation
 
 nonisolated enum BookStatus: String, Codable, CaseIterable, Identifiable, Sendable {
+    // Listed in this order wherever a status is chosen, as on the shelf.
     case reading
-    case finished
     case want
+    case finished
 
     var id: String { rawValue }
 
