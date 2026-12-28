@@ -48,11 +48,19 @@ test('MessageSurface conserves every observer, state owner, callback body and sc
   const boundedFollow = 'metrics.height>old.height&&old.nearBottom&&scrollState.shouldFollowContent&&preservedAnchor==nil';
   const priorFollow = 'old.height!=metrics.height&&scrollState.shouldFollowContent&&preservedAnchor==nil';
   assert.ok(observers(current).includes(boundedFollow),'follow only positive growth at the previous bottom');
+  // The latest message rises with the opening keyboard. The anchor must stay
+  // off otherwise: streamed or replaced content would move the viewport.
+  const keyboardAnchor = compact(`
+    .defaultScrollAnchor(isComposerFocused && !isKeyboardShown && scrollState.shouldFollowContent ? .bottom : nil, for: .sizeChanges)
+    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in isKeyboardShown = true }
+    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in isKeyboardShown = false }`);
+  assert.ok(observers(current).includes(keyboardAnchor), 'bottom anchor only while the keyboard opens at the latest message');
   assert.equal(observers(current)
+    .replace(keyboardAnchor, '')
     .replace('.scrollClipDisabled(chatTheme!=.iMessage)', '.scrollClipDisabled()')
     .replace(boundedFollow,priorFollow),observers(baseline));
   const declarations=(s:string)=>compact(s.slice(s.indexOf('@EnvironmentObject'),s.indexOf('var body:')));
-  assert.equal(declarations(current).replace('@Environment(\\.chatTheme)privatevarchatTheme',''),declarations(baseline));
+  assert.equal(declarations(current).replace('@Environment(\\.chatTheme)privatevarchatTheme','').replace('@StateprivatevarisKeyboardShown=false',''),declarations(baseline));
   assert.match(current, /if !isAuthenticated \{\s*Self\.scrollableState \{ AppStateSurface\(title: "Sign in"\) \}/);
   assert.match(current, /else if pendingOperation != nil \{\s*messageList\(snapshot\)/);
   assert.match(current, /case \.content: messageList\(snapshot\)/);

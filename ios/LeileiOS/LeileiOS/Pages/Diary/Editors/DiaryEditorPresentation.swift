@@ -251,6 +251,7 @@ struct DiaryCreateView: View {
             .padding(.bottom, 32)
         }
         .background(Color(.systemBackground))
+        .dissolvesAboveBottomBar()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

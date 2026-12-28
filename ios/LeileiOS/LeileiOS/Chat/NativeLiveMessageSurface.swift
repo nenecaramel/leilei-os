@@ -21,6 +21,7 @@ struct NativeLiveMessageSurface: View {
     let onLoadOlder: () async -> Void
     let onRetryMessage: (String) -> Void
     let onEditMessage: (NativeLiveCurrentPathMessage) -> Void
+    var isComposerFocused = false
 
     @EnvironmentObject private var appModel: AppModel
     @Environment(\.chatTheme) private var chatTheme
@@ -35,6 +36,7 @@ struct NativeLiveMessageSurface: View {
     @State private var copyFeedbackText: String?
     @State private var copyFeedbackToken = UUID()
     @State private var isLoadingOlderMessages = false
+    @State private var isKeyboardShown = false
 
     var body: some View {
         Group {
@@ -115,6 +117,28 @@ struct NativeLiveMessageSurface: View {
             .scrollClipDisabled(chatTheme != .iMessage)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.top, for: .alignment)
+            // Lift the latest message together with the opening keyboard. Only
+            // then: streamed or replaced content must not move the viewport.
+            // Focus precedes the keyboard; its own notification is too late.
+            .defaultScrollAnchor(
+                isComposerFocused && !isKeyboardShown && scrollState.shouldFollowContent
+                    ? .bottom : nil,
+                for: .sizeChanges
+            )
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UIResponder.keyboardDidShowNotification
+                )
+            ) { _ in
+                isKeyboardShown = true
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UIResponder.keyboardDidHideNotification
+                )
+            ) { _ in
+                isKeyboardShown = false
+            }
             .refreshable {
                 guard !isTurnInFlight else { return }
                 await onRefresh()

@@ -39,17 +39,20 @@ struct PageContainer: View {
     let onUniverseTargetConsumed: () -> Void
 
     var body: some View {
-        // The bar sits below the page rather than in a safe-area inset, which
-        // does not reach a navigation stack's own bottom toolbar.
-        VStack(spacing: 0) {
+        // The bar floats over pages of constant size. Each page makes room for
+        // it: resizing the chat's container while the keyboard opens would
+        // throw its transcript to another position.
+        ZStack(alignment: .bottom) {
             pages
-                .overlay(alignment: .bottom) { pageEdgeFade }
 
             if showsBottomBar {
                 BottomBar(selectedPage: selectedPage, onSelect: onSelectPage)
                     .padding(.bottom, bottomSafeAreaInset)
+                    .transition(.identity)
             }
         }
+        // Without animation: this container shrinks with the keyboard, so a
+        // bar fading out would ride up over the transcript.
         .onReceive(
             NotificationCenter.default.publisher(
                 for: UIResponder.keyboardWillShowNotification
@@ -161,39 +164,35 @@ struct PageContainer: View {
                 Tab(value: PageSlot.bottomBar(page)) {
                     navigationPage(page)
                         .environment(\.pageIsSelected, page == selectedPage)
-                        .background { TransparentTabContainer() }
+                        .environment(\.bottomBarClearance, BottomBar.height)
+                        .environment(\.bottomBarIsShown, showsBottomBar)
+                        .padding(.bottom, pageBottomPadding(page))
+                        .background { BareTabContainer() }
                         .toolbarVisibility(.hidden, for: .tabBar)
                 }
             }
 
             Tab(value: PageSlot.sidebar) {
-                Group {
+                // Never empty: an empty tab loses the hidden-bar preference and
+                // the system bar comes back while the next page appears.
+                ZStack {
+                    Color.clear
+
                     if !selectedPage.isBottomBarPage {
                         navigationPage(selectedPage)
                     }
                 }
+                .background { BareTabContainer() }
                 .toolbarVisibility(.hidden, for: .tabBar)
             }
         }
     }
 
-    // Scrolling content ends at the bar, so soften that edge. The chat's gap
-    // below its composer is shorter, and a wallpaper has no color to fade to.
-    @ViewBuilder
-    private var pageEdgeFade: some View {
-        if showsBottomBar, !iMessageWallpaperVisible {
-            let background = pageBackground(for: selectedPage)
-            LinearGradient(
-                stops: [
-                    .init(color: background.opacity(0), location: 0),
-                    .init(color: background, location: 0.6),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: selectedPage == .chat ? 10 : 28)
-            .allowsHitTesting(false)
-        }
+    // The chat's own composer inset makes its room. The other pages end above
+    // the bar so that their system search toolbar rests on it.
+    private func pageBottomPadding(_ page: AppPage) -> CGFloat {
+        guard page != .chat, !isSystemKeyboardVisible else { return 0 }
+        return BottomBar.height + BottomBar.contentGap - BottomBar.systemToolbarMargin
     }
 
     private var showsBottomBar: Bool {

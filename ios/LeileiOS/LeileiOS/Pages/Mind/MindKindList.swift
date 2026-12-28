@@ -98,6 +98,7 @@ struct MindMemoryListView: View {
                 }
             }
         }
+        .dissolvesBehindSearchField()
         .searchable(text: $query, prompt: "Search")
         .toolbar {
             ToolbarItem(placement: .principal) {
