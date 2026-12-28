@@ -8,44 +8,24 @@ nonisolated struct BookShelfSection: Identifiable, Equatable {
 }
 
 nonisolated enum BookShelf {
-    /// Reading first, then the wish list, then finished books by year.
-    static func sections(
-        _ books: [Book],
-        filter: BookStatus?,
-        calendar: Calendar = .current
-    ) -> [BookShelfSection] {
-        func added(_ status: BookStatus) -> [Book] {
-            books
-                .filter { $0.status == status }
-                .sorted { $0.addedAt > $1.addedAt }
-        }
-
-        var sections: [BookShelfSection] = []
-        if filter == nil || filter == .reading {
-            sections.append(.init(title: BookStatus.reading.title, books: added(.reading)))
-        }
-        if filter == nil || filter == .want {
-            sections.append(.init(title: BookStatus.want.title, books: added(.want)))
-        }
-        if filter == nil || filter == .finished {
-            let finished = books.filter { $0.status == .finished }
-            let years = Dictionary(grouping: finished) { book in
-                book.finishedAt.map { calendar.component(.year, from: $0) }
-            }
-            for year in years.keys.compactMap({ $0 }).sorted(by: >) {
-                let shelf = years[year, default: []].sorted {
-                    ($0.finishedAt ?? .distantPast) > ($1.finishedAt ?? .distantPast)
-                }
-                sections.append(.init(title: String(year), books: shelf))
-            }
-            sections.append(
-                .init(
-                    title: BookStatus.finished.title,
-                    books: added(.finished).filter { $0.finishedAt == nil }
+    /// Reading first, then the wish list, then finished books.
+    static func sections(_ books: [Book], filter: BookStatus?) -> [BookShelfSection] {
+        BookStatus.allCases
+            .filter { filter == nil || filter == $0 }
+            .map { status in
+                BookShelfSection(
+                    title: status.title,
+                    books: books
+                        .filter { $0.status == status }
+                        .sorted { order(of: $0) > order(of: $1) }
                 )
-            )
-        }
-        return sections.filter { !$0.books.isEmpty }
+            }
+            .filter { !$0.books.isEmpty }
+    }
+
+    /// Latest first: finished books by finish date, all others by when they came.
+    private static func order(of book: Book) -> (Date, Date) {
+        (book.status == .finished ? book.finishedAt ?? .distantPast : book.addedAt, book.addedAt)
     }
 
     /// Fills one shelf after another without splitting or dropping a book.

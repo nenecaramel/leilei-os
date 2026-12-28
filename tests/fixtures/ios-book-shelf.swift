@@ -36,8 +36,6 @@ struct Checks {
     }
 
     static func sections() throws {
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC")!
         let books = [
             book("want", .want),
             book("old", .finished, finished: "2025-03-01"),
@@ -46,13 +44,13 @@ struct Checks {
             book("undated", .finished),
             book("now", .reading),
         ]
-        let all = BookShelf.sections(books, filter: nil, calendar: utc)
-        check(all.map(\.title) == ["Reading", "Want to Read", "2026", "2025", "Finished"], "section order")
+        let all = BookShelf.sections(books, filter: nil)
+        check(all.map(\.title) == ["Reading", "Want to Read", "Finished"], "section order")
         check(BookStatus.allCases == [.reading, .want, .finished], "filters follow the shelf")
-        check(all[2].books.map(\.title) == ["newest", "new"], "latest finish first")
-        let finished = BookShelf.sections(books, filter: .finished, calendar: utc)
-        check(finished.flatMap(\.books).count == 4, "filter")
-        check(BookShelf.sections([], filter: nil, calendar: utc).isEmpty, "no empty sections")
+        check(all[2].books.map(\.title) == ["newest", "new", "old", "undated"], "latest finish first, undated last")
+        let finished = BookShelf.sections(books, filter: .finished)
+        check(finished.map(\.title) == ["Finished"] && finished[0].books.count == 4, "filter")
+        check(BookShelf.sections([], filter: nil).isEmpty, "no empty sections")
 
         // Going back and forth between statuses must not lose the date.
         var moved = book("moved", .finished, finished: "2025-03-01")
