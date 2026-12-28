@@ -142,18 +142,9 @@ struct BookDetailView: View {
                 .background(LeileiUI.Color.softFill, in: .capsule)
 
                 if book.status == .finished {
-                    DatePicker(
-                        "Finished on",
-                        selection: Binding(
-                            get: { book.finishedAt ?? .now },
-                            set: { date in
-                                perform { try library.update(book.id) { $0.finishedAt = date } }
-                            }
-                        ),
-                        in: ...Date.now,
-                        displayedComponents: .date
-                    )
-                    .labelsHidden()
+                    FinishDateButton(date: book.finishedAt ?? .now) { date in
+                        perform { try library.update(book.id) { $0.finishedAt = date } }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -249,5 +240,46 @@ struct BookDetailView: View {
             errorMessage = error.localizedDescription
             return false
         }
+    }
+}
+
+/// With Bold Text on, the system's compact date picker first draws a shorter
+/// date on the right and corrects itself only after the page has opened.
+private struct FinishDateButton: View {
+    let date: Date
+    let onChange: (Date) -> Void
+
+    @State private var pickerPresented = false
+
+    var body: some View {
+        Button {
+            pickerPresented = true
+        } label: {
+            Text(formattedDate)
+                .padding(.horizontal, 12)
+                .frame(height: 34)
+                .background(LeileiUI.Color.softFill, in: .capsule)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Finished on")
+        .accessibilityValue(formattedDate)
+        .popover(isPresented: $pickerPresented) {
+            DatePicker(
+                "Finished on",
+                selection: Binding(get: { date }, set: onChange),
+                in: ...Date.now,
+                displayedComponents: .date
+            )
+            .datePickerStyle(.graphical)
+            .labelsHidden()
+            .frame(width: 320)
+            .padding()
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    private var formattedDate: String {
+        date.formatted(date: .abbreviated, time: .omitted)
     }
 }
