@@ -88,7 +88,7 @@ private struct BottomBarTopKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
 
-private struct HomeInsetKey: EnvironmentKey {
+private struct SystemBottomInsetKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
 
@@ -103,16 +103,50 @@ extension EnvironmentValues {
         set { self[BottomBarTopKey.self] = newValue }
     }
 
-    /// The bottom safe area without a keyboard.
-    var homeInset: CGFloat {
-        get { self[HomeInsetKey.self] }
-        set { self[HomeInsetKey.self] = newValue }
+    /// The system's bottom safe area without the keyboard. It shrinks while a
+    /// keyboard lower than the home indicator is on its way out.
+    var systemBottomInset: CGFloat {
+        get { self[SystemBottomInsetKey.self] }
+        set { self[SystemBottomInsetKey.self] = newValue }
     }
 
     /// False while a bottom-bar page stays alive behind another page.
     var pageIsSelected: Bool {
         get { self[PageIsSelectedKey.self] }
         set { self[PageIsSelectedKey.self] = newValue }
+    }
+}
+
+/// The home indicator's room as the window has it, which no keyboard changes.
+struct HomeInsetReader: UIViewRepresentable {
+    /// Set once the page is on screen. Do not read the window while building
+    /// a view: the shell then stopped updating its card.
+    @Binding var inset: CGFloat?
+
+    func makeUIView(context: Context) -> ReaderView { ReaderView() }
+
+    func updateUIView(_ view: ReaderView, context: Context) {
+        view.onChange = { if inset != $0 { inset = $0 } }
+    }
+
+    final class ReaderView: UIView {
+        var onChange: ((CGFloat) -> Void)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            isUserInteractionEnabled = false
+            setNeedsLayout()
+        }
+
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            setNeedsLayout()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if let window { onChange?(window.safeAreaInsets.bottom) }
+        }
     }
 }
 

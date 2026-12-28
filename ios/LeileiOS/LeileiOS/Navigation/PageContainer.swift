@@ -17,6 +17,7 @@ struct PageContainer: View {
     @State private var showingClaudeUsage = false
     @State private var showingClaudeSessions = false
     @State private var showingTasks = false
+    @State private var windowHomeInset: CGFloat?
 
     let selectedPage: AppPage
     let diaryTarget: DiaryNavigationTarget?
@@ -39,16 +40,24 @@ struct PageContainer: View {
         // Bar and pages keep one size and place whatever the keyboard does; it
         // simply covers the bar. Only the page being typed in reacts to it.
         GeometryReader { geometry in
+            let systemInset = geometry.safeAreaInsets.bottom
+            let homeInset = windowHomeInset ?? systemInset
+
             ZStack(alignment: .bottom) {
-                pages(homeInset: geometry.safeAreaInsets.bottom)
+                pages(homeInset: homeInset)
+                    .environment(\.systemBottomInset, systemInset)
 
                 if selectedPage.isBottomBarPage {
                     BottomBar(selectedPage: selectedPage, onSelect: onSelectPage)
+                        // A keyboard lower than the home indicator is taken
+                        // out of the system's safe area: make up for it.
+                        .padding(.bottom, homeInset - systemInset)
                         .transition(.identity)
                 }
             }
         }
         .ignoresSafeArea(.keyboard)
+        .background { HomeInsetReader(inset: $windowHomeInset) }
         // Leave the navigation container transparent when the shell owns the
         // wallpaper. Every other page and the Original chat keep their prior
         // system background.
@@ -147,7 +156,6 @@ struct PageContainer: View {
                     navigationPage(page)
                         .environment(\.pageIsSelected, page == selectedPage)
                         .environment(\.bottomBarTop, homeInset + BottomBar.height)
-                        .environment(\.homeInset, homeInset)
                         .modifier(RestsOnBottomBar(
                             clearance: pageBottomPadding(page),
                             homeInset: homeInset
