@@ -55,6 +55,9 @@ test('page retains state wrappers, lifecycle installation and exact UI/scroll wi
     .replace('@StatevarmessageText=""', '@StatevarmessageText=""@StatevarsendFailureMessage:String?')
     // Approved theme state is additive; retain exact ownership of every other field.
     .replace('@StatevarsendFailureMessage:String?', '@AppStorage(ChatTheme.storageKey)varchatThemeRawValue=ChatTheme.original.rawValue@Environment(\\.iMessageWallpaperVisible)variMessageWallpaperVisiblevarselectedChatTheme:ChatTheme{ChatTheme(rawValue:chatThemeRawValue)??.original}@StatevarsendFailureMessage:String?')
+    // The bottom bar's room and the composer's measured height are presentation only.
+    .replace('varscenePhase', 'varscenePhase@Environment(\\.bottomBarClearance)varbottomBarClearance')
+    .replace('@StatevarisSystemKeyboardVisible=false', '@StatevarisSystemKeyboardVisible=false@StatevarcomposerHeight:CGFloat=0')
     // Composer selections persist across page recreation; other ownership stays exact.
     .replace('@Statevarmodel:NativeLiveClaudeModel=.opus55', '@AppStorage("nativeLive.model")varmodel:NativeLiveClaudeModel=.opus55')
     .replace('@Statevareffort:NativeLiveEffortLevel=.high', '@AppStorage("nativeLive.effort")vareffort:NativeLiveEffortLevel=.high');
@@ -106,7 +109,12 @@ test('page retains state wrappers, lifecycle installation and exact UI/scroll wi
     assert.ok(start >= 0 && end > start, 'Message surface must remain mounted');
     return compact(source.slice(start, end));
   };
-  assert.equal(surfaceCall(expandedBody), surfaceCall(block(baseline, 'var body:')),
+  // Additive: focus lets the transcript rise with the keyboard, and the clip
+  // keeps messages from showing through the bottom bar over a wallpaper.
+  const currentSurfaceCall = surfaceCall(expandedBody)
+    .replace(',isComposerFocused:isComposerFocused)', ')')
+    .replace('.clipShape(TranscriptClip(roomBelow:iMessageWallpaperVisible?composerHeight+BottomBar.contentGap*1.5:nil))', '');
+  assert.equal(currentSurfaceCall, surfaceCall(block(baseline, 'var body:')),
     'Message surface parameters, guards and action routes remain identical');
   const lifecycleChain = (source: string) => {
     const start = source.indexOf('.task(id: appModel.activeNativeLiveConversationID)');
@@ -117,7 +125,9 @@ test('page retains state wrappers, lifecycle installation and exact UI/scroll wi
   assert.equal(lifecycleChain(expandedBody), lifecycleChain(block(baseline, 'var body:')),
     'Lifecycle Tasks, notifications, focus and pending-operation guards');
   const currentSuffix = compact(expandedBody.slice(expandedBody.indexOf('.photosPicker(')))
-    .replace('.environment(\\.chatTheme,selectedChatTheme)', '');
+    .replace('.environment(\\.chatTheme,selectedChatTheme)', '')
+    // The composer gives up the bar's room in step with the keyboard.
+    .replace(/notificationinwithAnimation\(\.keyboard\(notification\)\)\{(isSystemKeyboardVisible=(?:true|false))\}/g, '_in$1');
   assert.equal(currentSuffix, expectedBody.slice(expectedBody.indexOf('.photosPicker(')),
     'Unmodified photo, file, camera, keyboard and failure-alert callback chain');
   assert.match(current, /if !iMessageWallpaperVisible \{/);

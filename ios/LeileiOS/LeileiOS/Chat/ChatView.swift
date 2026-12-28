@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct ChatView: View {
     @EnvironmentObject var appModel: AppModel
     @Environment(\.scenePhase) var scenePhase
+    @Environment(\.bottomBarClearance) private var bottomBarClearance
 
     let isDraftConversation: Bool
     let draftConversationID: UUID
@@ -36,6 +37,7 @@ struct ChatView: View {
     @State var pendingMidTurnDelivery:
         NativeLivePendingMidTurnDelivery?
     @State private var isSystemKeyboardVisible = false
+    @State private var composerHeight: CGFloat = 0
     @State var composerAttachments:
         [NativeLiveComposerAttachmentDraft] = []
     @State private var isPhotoPickerPresented = false
@@ -95,8 +97,14 @@ struct ChatView: View {
                     },
                     onEditMessage: { message in
                         beginEditing(message)
-                    }
+                    },
+                    isComposerFocused: isComposerFocused
                 )
+                .clipShape(TranscriptClip(
+                    roomBelow: iMessageWallpaperVisible
+                        ? composerHeight + BottomBar.contentGap * 1.5
+                        : nil
+                ))
             }
         }
         .task(id: appModel.activeNativeLiveConversationID) {
@@ -168,14 +176,21 @@ struct ChatView: View {
                     .padding(.horizontal, ChatPresentationLayout.composerOuterHorizontal)
                     .padding(.top, ChatPresentationLayout.composerOuterTop)
                     .padding(.bottom, ChatPresentationLayout.composerOuterBottom)
+                    .padding(.bottom, composerBarClearance)
             } else {
                 // Once the keyboard appears, extra padding keeps the input
                 // clear of the keyboard boundary.
                 chatComposer
                     .frame(maxWidth: .infinity)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { height in
+                        composerHeight = height
+                    }
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
                     .padding(.bottom, isSystemKeyboardVisible ? 12 : 8)
+                    .padding(.bottom, composerBarClearance)
             }
         }
         .sheet(isPresented: $isNativeCallPresented) {
@@ -232,15 +247,19 @@ struct ChatView: View {
             NotificationCenter.default.publisher(
                 for: UIResponder.keyboardWillShowNotification
             )
-        ) { _ in
-            isSystemKeyboardVisible = true
+        ) { notification in
+            withAnimation(.keyboard(notification)) {
+                isSystemKeyboardVisible = true
+            }
         }
         .onReceive(
             NotificationCenter.default.publisher(
                 for: UIResponder.keyboardWillHideNotification
             )
-        ) { _ in
-            isSystemKeyboardVisible = false
+        ) { notification in
+            withAnimation(.keyboard(notification)) {
+                isSystemKeyboardVisible = false
+            }
         }
         .alert("Failed", isPresented: Binding(
             get: { sendFailureMessage != nil },
@@ -262,6 +281,27 @@ struct ChatView: View {
             }
         }
         .environment(\.chatTheme, selectedChatTheme)
+    }
+
+    /// Over a wallpaper nothing can paint messages out, so they stop just below
+    /// the composer instead of showing through the bottom bar. Measured from
+    /// the transcript's own edge, which is the composer's top.
+    private struct TranscriptClip: Shape {
+        let roomBelow: CGFloat?
+
+        func path(in rect: CGRect) -> Path {
+            let unbounded: CGFloat = 10_000
+            return Path(CGRect(
+                x: rect.minX - unbounded,
+                y: rect.minY - unbounded,
+                width: rect.width + unbounded * 2,
+                height: rect.height + unbounded + (roomBelow ?? unbounded)
+            ))
+        }
+    }
+
+    private var composerBarClearance: CGFloat {
+        isSystemKeyboardVisible ? 0 : bottomBarClearance
     }
 
     // Exactly one composer owner. Original and iMessage both use the native
