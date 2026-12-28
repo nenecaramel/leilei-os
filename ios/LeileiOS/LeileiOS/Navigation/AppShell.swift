@@ -4,6 +4,7 @@ import UIKit
 struct AppShell: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.colorScheme) private var inheritedColorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var appModel: AppModel
 
     // The iPhone shell is the final backdrop exposed by the system keyboard's
@@ -32,9 +33,7 @@ struct AppShell: View {
                 iPhoneLayout
             }
         }
-        .environment(\.iMessageWallpaperVisible, isWallpaperChatVisible)
-        .environment(\.colorScheme, shellColorScheme)
-        .tint(.primary)
+        .modifier(shellEnvironment)
         .task(id: wallpaperRevision) {
             shellWallpaperImage = IMessageWallpaper.load()
         }
@@ -48,6 +47,15 @@ struct AppShell: View {
                 inheritedColorScheme
             )
         }
+    }
+
+    private var shellEnvironment: ShellEnvironment {
+        ShellEnvironment(
+            appModel: appModel,
+            scenePhase: scenePhase,
+            colorScheme: shellColorScheme,
+            wallpaperVisible: isWallpaperChatVisible
+        )
     }
 
     // Shared by the iPhone card and the iPad background.
@@ -164,6 +172,7 @@ struct AppShell: View {
             .safeAreaPadding()
             .ignoresSafeArea(.container)
             .background { sidebarBackground.ignoresSafeArea() }
+            .modifier(shellEnvironment)
         } card: {
             // One opaque card: the backdrop reaches under the keyboard's
             // rounded corners, and nothing of the sidebar shows through.
@@ -228,6 +237,7 @@ struct AppShell: View {
                     sidebarSearchCenterY = centerY
                 }
             }
+            .modifier(shellEnvironment)
         }
         .ignoresSafeArea()
     }
@@ -298,5 +308,23 @@ struct AppShell: View {
                 }
             )
         }
+    }
+}
+
+/// Everything pages and sidebar read from the shell, also across the UIKit
+/// boundary of the iPhone's card.
+private struct ShellEnvironment: ViewModifier {
+    let appModel: AppModel
+    let scenePhase: ScenePhase
+    let colorScheme: ColorScheme
+    let wallpaperVisible: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .environmentObject(appModel)
+            .environment(\.scenePhase, scenePhase)
+            .environment(\.colorScheme, colorScheme)
+            .environment(\.iMessageWallpaperVisible, wallpaperVisible)
+            .tint(.primary)
     }
 }

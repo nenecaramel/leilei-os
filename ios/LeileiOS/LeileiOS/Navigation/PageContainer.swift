@@ -148,7 +148,10 @@ struct PageContainer: View {
                         .environment(\.pageIsSelected, page == selectedPage)
                         .environment(\.bottomBarTop, homeInset + BottomBar.height)
                         .environment(\.homeInset, homeInset)
-                        .padding(.bottom, pageBottomPadding(page))
+                        .modifier(RestsOnBottomBar(
+                            clearance: pageBottomPadding(page),
+                            homeInset: homeInset
+                        ))
                         .background { BareTabContainer() }
                         .toolbarVisibility(.hidden, for: .tabBar)
                 }
@@ -422,6 +425,27 @@ struct PageContainer: View {
         guard let title else { return nil }
         let normalized = title.trimmingCharacters(in: .whitespacesAndNewlines)
         return normalized.isEmpty ? nil : normalized
+    }
+}
+
+/// Lifts a page's search toolbar onto the bar. The keyboard covers the bar, so
+/// the toolbar then rests on the keyboard instead.
+private struct RestsOnBottomBar: ViewModifier {
+    let clearance: CGFloat
+    let homeInset: CGFloat
+
+    @State private var keyboardIsUp = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.bottom, keyboardIsUp ? 0 : clearance)
+            .background {
+                Color.clear.onGeometryChange(for: Bool.self) { geometry in
+                    geometry.safeAreaInsets.bottom > homeInset + 1
+                } action: { isUp in
+                    withAnimation(.snappy) { keyboardIsUp = isUp }
+                }
+            }
     }
 }
 

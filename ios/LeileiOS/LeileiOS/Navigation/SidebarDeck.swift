@@ -29,6 +29,9 @@ private protocol SidebarDeckMoving: AnyObject {
 /// Wallpaper, transcript, composer and navigation bar mix SwiftUI and UIKit
 /// drawing. Moved by SwiftUI they animate separately and drift apart. Here one
 /// layer carries all of them, and Core Animation moves that layer.
+///
+/// Both sides start with a fresh environment; the owner hands over what they
+/// need. Copying the whole one (`\.self`) empties their accessibility tree.
 struct SidebarDeck<Sidebar: View, Card: View>: UIViewControllerRepresentable {
     let control: SidebarDeckControl
     @ViewBuilder let sidebar: Sidebar
@@ -36,19 +39,19 @@ struct SidebarDeck<Sidebar: View, Card: View>: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> SidebarDeckController {
         let controller = SidebarDeckController()
-        update(controller, context)
+        update(controller)
         control.controller = controller
         return controller
     }
 
     func updateUIViewController(_ controller: SidebarDeckController, context: Context) {
-        update(controller, context)
+        update(controller)
         control.controller = controller
     }
 
-    private func update(_ controller: SidebarDeckController, _ context: Context) {
-        controller.sidebarHost.rootView = AnyView(sidebar.environment(\.self, context.environment))
-        controller.cardHost.rootView = AnyView(card.environment(\.self, context.environment))
+    private func update(_ controller: SidebarDeckController) {
+        controller.sidebarHost.rootView = AnyView(sidebar)
+        controller.cardHost.rootView = AnyView(card)
     }
 }
 
@@ -105,7 +108,14 @@ final class SidebarDeckController: UIViewController, UIGestureRecognizerDelegate
         pan.delegate = self
         pan.maximumNumberOfTouches = 1
         view.addGestureRecognizer(pan)
-        sidebarHost.view.accessibilityElementsHidden = true
+        exposeFrontToAccessibility()
+    }
+
+    /// VoiceOver reads the card, or the open sidebar and the way back.
+    private func exposeFrontToAccessibility() {
+        view.accessibilityElements = isOpen
+            ? [sidebarHost.view as Any, closeArea]
+            : [cardHost.view as Any]
     }
 
     override func viewDidLayoutSubviews() {
@@ -138,8 +148,7 @@ final class SidebarDeckController: UIViewController, UIGestureRecognizerDelegate
         if open { view.window?.endEditing(true) }
         isOpen = open
         closeArea.isHidden = !open
-        cardHost.view.accessibilityElementsHidden = open
-        sidebarHost.view.accessibilityElementsHidden = !open
+        exposeFrontToAccessibility()
         cardView.layer.shadowOpacity = 0.08
 
         let target = open ? revealWidth : 0
