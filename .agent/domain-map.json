@@ -428,6 +428,7 @@
         "tsx",
         "--test",
         "tests/ios-alert-consistency.test.ts",
+        "tests/ios-book-shelf.test.ts",
         "tests/ios-context-presentation.test.ts",
         "tests/ios-dayspace-boundaries.test.ts",
         "tests/ios-diary-boundaries.test.ts",
@@ -1093,6 +1094,7 @@
       "paths": [
         "ios/LeileiOS/LeileiOS/Pages/**",
         "tests/ios-alert-consistency.test.ts",
+        "tests/ios-book-shelf.test.ts",
         "tests/ios-context-presentation.test.ts",
         "tests/ios-dayspace-boundaries.test.ts",
         "tests/ios-diary-boundaries.test.ts",
