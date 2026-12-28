@@ -48,7 +48,6 @@ struct PageContainer: View {
             if showsBottomBar {
                 BottomBar(selectedPage: selectedPage, onSelect: onSelectPage)
                     .padding(.bottom, bottomSafeAreaInset)
-                    .background { pageEdgeFade }
                     .transition(.identity)
             }
         }
@@ -166,6 +165,7 @@ struct PageContainer: View {
                     navigationPage(page)
                         .environment(\.pageIsSelected, page == selectedPage)
                         .environment(\.bottomBarClearance, BottomBar.height)
+                        .environment(\.bottomBarIsShown, showsBottomBar)
                         .padding(.bottom, pageBottomPadding(page))
                         .background { BareTabContainer() }
                         .toolbarVisibility(.hidden, for: .tabBar)
@@ -185,29 +185,6 @@ struct PageContainer: View {
                 .background { BareTabContainer() }
                 .toolbarVisibility(.hidden, for: .tabBar)
             }
-        }
-    }
-
-    // Scrolling content fades out just above the bar, below the composer or
-    // search field. A wallpaper has no color to fade to; ChatView clips there.
-    @ViewBuilder
-    private var pageEdgeFade: some View {
-        if !iMessageWallpaperVisible {
-            let background = pageBackground(for: selectedPage)
-            VStack(spacing: 0) {
-                LinearGradient(
-                    stops: [
-                        .init(color: background.opacity(0), location: 0),
-                        .init(color: background, location: 0.6),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(height: BottomBar.contentGap)
-                background
-            }
-            .padding(.top, -BottomBar.contentGap)
-            .allowsHitTesting(false)
         }
     }
 

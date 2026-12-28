@@ -109,11 +109,12 @@ test('page retains state wrappers, lifecycle installation and exact UI/scroll wi
     assert.ok(start >= 0 && end > start, 'Message surface must remain mounted');
     return compact(source.slice(start, end));
   };
-  // Additive: focus lets the transcript rise with the keyboard, and the clip
-  // keeps messages from showing through the bottom bar over a wallpaper.
+  // Additive: focus lets the transcript rise with the keyboard, and the mask
+  // dissolves messages behind the composer before they reach the bottom bar.
   const currentSurfaceCall = surfaceCall(expandedBody)
     .replace(',isComposerFocused:isComposerFocused)', ')')
-    .replace('.clipShape(TranscriptClip(roomBelow:iMessageWallpaperVisible?composerHeight+BottomBar.contentGap*1.5:nil))', '');
+    .replace(/\/\/Messagesdissolve.*?navigationbar\.(?=\.mask)/, '')
+    .replace('.mask{SoftBottomEdge().padding(.top,-1_000).padding(.bottom,-composerHeight)}', '');
   assert.equal(currentSurfaceCall, surfaceCall(block(baseline, 'var body:')),
     'Message surface parameters, guards and action routes remain identical');
   const lifecycleChain = (source: string) => {

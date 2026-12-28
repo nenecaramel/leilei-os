@@ -99,6 +99,10 @@ private struct BottomBarClearanceKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
 
+private struct BottomBarIsShownKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 private struct PageIsSelectedKey: EnvironmentKey {
     static let defaultValue = true
 }
@@ -110,10 +114,84 @@ extension EnvironmentValues {
         set { self[BottomBarClearanceKey.self] = newValue }
     }
 
+    /// False without a bar, or while the keyboard replaces it.
+    var bottomBarIsShown: Bool {
+        get { self[BottomBarIsShownKey.self] }
+        set { self[BottomBarIsShownKey.self] = newValue }
+    }
+
     /// False while a bottom-bar page stays alive behind another page.
     var pageIsSelected: Bool {
         get { self[PageIsSelectedKey.self] }
         set { self[PageIsSelectedKey.self] = newValue }
+    }
+}
+
+/// Dissolves scrolling content instead of cutting it at a line. The curve
+/// leaves and arrives flat, so neither end of the fade is visible.
+struct SoftBottomEdge: View {
+    var fade: CGFloat = 56
+    /// Room at the very bottom where nothing shows.
+    var empty: CGFloat = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Color.black
+            LinearGradient(
+                stops: (0...8).map { step in
+                    let x = Double(step) / 8
+                    return .init(
+                        color: .black.opacity(1 - x * x * (3 - 2 * x)),
+                        location: x
+                    )
+                },
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: fade)
+            Color.clear.frame(height: empty)
+        }
+    }
+}
+
+extension View {
+    /// Fades a list behind the search field that rests on the bottom bar.
+    func dissolvesBehindSearchField() -> some View {
+        modifier(PageBottomDissolve(empty: BottomBar.systemToolbarMargin))
+    }
+
+    /// Fades a page without a search field just above the bottom bar, and lets
+    /// its last line scroll clear of the fade.
+    func dissolvesAboveBottomBar() -> some View {
+        modifier(PageBottomDissolve(
+            empty: BottomBar.systemToolbarMargin - BottomBar.contentGap,
+            endMargin: 48
+        ))
+    }
+}
+
+private struct PageBottomDissolve: ViewModifier {
+    @Environment(\.bottomBarIsShown) private var bottomBarIsShown
+
+    let empty: CGFloat
+    var endMargin: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(
+                .bottom,
+                bottomBarIsShown ? endMargin : 0,
+                for: .scrollContent
+            )
+            // Plain lists otherwise end at a ruled line under the title.
+            .scrollEdgeEffectStyle(.soft, for: .top)
+            .mask {
+                SoftBottomEdge(
+                    fade: bottomBarIsShown ? 56 : 0,
+                    empty: bottomBarIsShown ? empty : 0
+                )
+                .ignoresSafeArea()
+            }
     }
 }
 

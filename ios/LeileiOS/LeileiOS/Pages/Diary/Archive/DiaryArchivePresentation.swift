@@ -53,6 +53,7 @@ struct DiaryArchiveView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemBackground))
+        .dissolvesAboveBottomBar()
         .navigationTitle("Archive")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -294,6 +295,7 @@ struct DiaryArchivedDetailView: View {
                 .background(Color(.systemBackground))
             }
         }
+        .dissolvesAboveBottomBar()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

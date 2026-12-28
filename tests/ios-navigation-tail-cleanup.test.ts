@@ -81,6 +81,22 @@ test("the bottom bar never resizes the chat while the keyboard opens", () => {
   assert.match(chat, /isComposerFocused: isComposerFocused/);
 });
 
+test("every scrolling page behind the bottom bar dissolves instead of being cut", () => {
+  const chat = readFileSync("ios/LeileiOS/LeileiOS/Chat/ChatView.swift", "utf8");
+  assert.match(chat, /\.mask \{\s*SoftBottomEdge\(\)/);
+  for (const page of ["DiaryView.swift", "Mind/MindKindList.swift"]) {
+    assert.match(readFileSync(pagesRoot + page, "utf8"), /\.dissolvesBehindSearchField\(\)\s*\.searchable\(/, page);
+  }
+  for (const [page, count] of [
+    ["Diary/DiaryDetailPresentation.swift", 1],
+    ["Diary/Archive/DiaryArchivePresentation.swift", 2],
+    ["Diary/Editors/DiaryEditorPresentation.swift", 1],
+    ["Mind/MindItemDetail.swift", 1],
+  ] as const) {
+    assert.equal(readFileSync(pagesRoot + page, "utf8").match(/\.dissolvesAboveBottomBar\(\)/g)?.length, count, page);
+  }
+});
+
 test("the system tab bar is off from the first mount of every tab", () => {
   const container = readFileSync(navigationRoot + "PageContainer.swift", "utf8");
   const pages = container.slice(container.indexOf("private var pages: some View {"), container.indexOf("private var pageEdgeFade"));
