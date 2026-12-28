@@ -117,9 +117,11 @@ async function selectFile(
   container: HTMLElement,
   name = "backup.json",
 ) {
-  const input = container.querySelector<HTMLInputElement>(
-    "input[type=file]",
-  )!;
+  // The first render may land later than any fixed delay on a slow machine.
+  const findInput = () =>
+    container.querySelector<HTMLInputElement>("input[type=file]");
+  await waitFor(() => findInput() !== null, "backup file input");
+  const input = findInput()!;
   const file = new env.dom.window.File(
     ["{}"],
     name,
@@ -182,7 +184,6 @@ test("Data restore auto-previews complete v4 metadata and all portable modules",
   };
 
   const { container, root } = render(api);
-  await waitForPaint();
   await selectFile(env, container);
 
   await waitFor(
@@ -267,7 +268,6 @@ test("Data restore reports duplicate-only backup without offering Restore", asyn
   };
 
   const { container, root } = render(api);
-  await waitForPaint();
   await selectFile(env, container);
   await waitFor(
     () => container.textContent?.includes("Everything in this backup is already here") === true,
@@ -303,7 +303,6 @@ test("Data restore names conflicting modules and keeps add-only fail-closed beha
   };
 
   const { container, root } = render(api);
-  await waitForPaint();
   await selectFile(env, container);
   await waitFor(
     () => container.textContent?.includes("1 conflict") === true,
@@ -336,7 +335,6 @@ test("Data restore preserves safe backend validation errors", async () => {
     },
   };
   const { container, root } = render(api);
-  await waitForPaint();
   await selectFile(env, container);
   await waitFor(
     () => container.textContent?.includes(
@@ -361,7 +359,6 @@ test("Data restore hides unknown internal validation details", async () => {
     },
   };
   const { container, root } = render(api);
-  await waitForPaint();
   await selectFile(env, container);
   await waitFor(
     () => container.textContent?.includes(

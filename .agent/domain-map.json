@@ -588,6 +588,7 @@
         "tests/native-date-layout.test.ts",
         "tests/retired-product-surfaces.test.ts",
         "tests/system-data-activity-contract.test.ts",
+        "tests/system-data-import-ui.test.ts",
         "tests/todo-web-search.test.ts",
         "tests/universe-monochrome-ui.test.ts",
         "tests/diary-page.test.ts",
