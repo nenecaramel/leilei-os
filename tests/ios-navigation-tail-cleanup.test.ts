@@ -74,7 +74,12 @@ test("iOS bottom bar and sidebar split the main pages between them", () => {
 test("the bottom bar never resizes the chat while the keyboard opens", () => {
   const container = readFileSync(navigationRoot + "PageContainer.swift", "utf8");
   const body = container.slice(container.indexOf("var body: some View {"), container.indexOf(".sheet("));
-  assert.match(body, /pages\(homeInset: geometry\.safeAreaInsets\.bottom\)\s*if selectedPage\.isBottomBarPage/);
+  assert.match(body, /pages\(homeInset: homeInset\)\s*\.environment\(\\\.systemBottomInset, systemInset\)\s*if selectedPage\.isBottomBarPage/);
+  // A keyboard lower than the home indicator shrinks the system's safe area;
+  // the bar and the composer must not sink with it.
+  assert.match(body, /let homeInset = windowHomeInset \?\? systemInset/);
+  assert.match(body, /\.padding\(\.bottom, homeInset - systemInset\)/);
+  assert.match(container, /@State private var windowHomeInset: CGFloat\?\n/, "never read the window while building the page");
   assert.doesNotMatch(body, /[kK]eyboardIsUp|keyboardWill/, "the keyboard covers the bar, which stays");
   assert.match(container, /guard page != \.chat else \{ return 0 \}/);
   const chat = readFileSync("ios/LeileiOS/LeileiOS/Chat/ChatView.swift", "utf8");

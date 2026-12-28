@@ -594,7 +594,7 @@ test('the keyboard moves neither card, wallpaper nor pages; only the composer fo
   const iphone = shell.slice(shell.indexOf('    private var iPhoneLayout: some View {'),
                              shell.indexOf('    private var iPadLayout: some View {'));
   assert.match(iphone, /\}\s*\.ignoresSafeArea\(\)\s*\}\s*$/);
-  assert.match(page, /\}\s*\.ignoresSafeArea\(\.keyboard\)\s*\/\/ Leave the navigation container/);
+  assert.match(page, /\}\s*\.ignoresSafeArea\(\.keyboard\)\s*\.background \{ HomeInsetReader\(inset: \$windowHomeInset\) \}/);
   assert.match(page, /KeyboardFollowing\(content: ChatView\(/);
   assert.match(following, /content\s*\.environment\(reach\)\s*\.ignoresSafeArea\(\.keyboard\)/);
   assert.equal((chat.match(/\.modifier\(ComposerKeyboardGap\(/g) ?? []).length, 2, 'both themes');

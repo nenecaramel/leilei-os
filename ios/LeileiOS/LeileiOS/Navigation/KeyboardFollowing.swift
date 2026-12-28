@@ -162,7 +162,7 @@ private struct SystemKeyboardAnimation: CustomAnimation {
 struct ComposerKeyboardGap: ViewModifier {
     @Environment(KeyboardReach.self) private var keyboardReach: KeyboardReach?
     @Environment(\.bottomBarTop) private var bottomBarTop
-    @Environment(\.homeInset) private var homeInset
+    @Environment(\.systemBottomInset) private var systemBottomInset
 
     let aboveBar: CGFloat
     let aboveKeyboard: CGFloat
@@ -171,7 +171,7 @@ struct ComposerKeyboardGap: ViewModifier {
         content.modifier(LaidOutPadding(bottom: max(
             bottomBarTop + aboveBar,
             (keyboardReach?.height ?? 0) + aboveKeyboard
-        ) - homeInset))
+        ) - systemBottomInset))
     }
 }
 
