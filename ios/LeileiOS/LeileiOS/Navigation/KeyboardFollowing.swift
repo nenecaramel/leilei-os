@@ -62,9 +62,10 @@ private struct KeyboardSensor: UIViewRepresentable {
         coordinator.reported = reach
         coordinator.probe.layer.removeAllAnimations()
         coordinator.probe.center.y = reach
-        let animation = coordinator.probe.layer.animationKeys()?.first
+        let clock = coordinator.probe.layer.animationKeys()?.first
             .flatMap { SystemKeyboardClock(layer: coordinator.probe.layer, key: $0) }
-            .map { Animation(SystemKeyboardAnimation(clock: $0)) }
+        coordinator.follow(clock)
+        let animation = clock.map { Animation(SystemKeyboardAnimation(clock: $0)) }
         // Leaves the system's animation block first, see above.
         DispatchQueue.main.async { [onChange, reach] in
             onChange(reach, animation)
@@ -74,6 +75,18 @@ private struct KeyboardSensor: UIViewRepresentable {
     final class Coordinator {
         let probe = UIView()
         var reported: CGFloat?
+        private var running: [SystemKeyboardClock] = []
+
+        /// SwiftUI adds a running animation on top of a change without one,
+        /// which would leave the composer that far off its new place.
+        func follow(_ clock: SystemKeyboardClock?) {
+            if let clock {
+                running = running.suffix(3) + [clock]
+            } else {
+                running.forEach { $0.finish() }
+                running = []
+            }
+        }
     }
 }
 
@@ -84,7 +97,9 @@ private final class SystemKeyboardClock {
     private let layer: CALayer
     private let key: String
     private let curve: (TimeInterval) -> Double
+    private let created = CACurrentMediaTime()
     private var begin: CFTimeInterval?
+    private var isFinished = false
 
     init?(layer: CALayer, key: String) {
         guard let animation = layer.animation(forKey: key) else { return nil }
@@ -104,12 +119,18 @@ private final class SystemKeyboardClock {
         }
     }
 
+    func finish() { isFinished = true }
+
     /// How far the keyboard has come when the frame being built is visible.
     func progress(displayDelay: TimeInterval) -> Double {
-        if begin == nil,
-           let resolved = layer.animation(forKey: key)?.beginTime,
-           resolved > 0 {
-            begin = resolved
+        if isFinished { return 1 }
+        if begin == nil {
+            if let animation = layer.animation(forKey: key) {
+                begin = animation.beginTime > 0 ? animation.beginTime : nil
+            } else {
+                // Replaced by the next keyboard move before it was committed.
+                begin = created
+            }
         }
         guard let begin else { return 0 }
         return curve(max(0, CACurrentMediaTime() - begin + displayDelay))
