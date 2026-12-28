@@ -164,6 +164,7 @@ struct MindItemDetailView: View {
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .background(Color.settingsBackground)
+        .dissolvesAboveBottomBar()
         .navigationTitle(item.kind.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $editing) {

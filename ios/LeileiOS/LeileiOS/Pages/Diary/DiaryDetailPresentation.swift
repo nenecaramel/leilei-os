@@ -100,6 +100,7 @@ struct DiaryDetailView: View {
                 .background(Color(.systemBackground))
             }
         }
+        .dissolvesAboveBottomBar()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isEditing)

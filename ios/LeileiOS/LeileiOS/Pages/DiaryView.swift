@@ -86,6 +86,7 @@ struct DiaryView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .dissolvesBehindSearchField()
         .searchable(text: $query, prompt: "Search")
         .navigationDestination(isPresented: $archivePresented) {
             DiaryArchiveView {

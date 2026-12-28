@@ -100,11 +100,14 @@ struct ChatView: View {
                     },
                     isComposerFocused: isComposerFocused
                 )
-                .clipShape(TranscriptClip(
-                    roomBelow: iMessageWallpaperVisible
-                        ? composerHeight + BottomBar.contentGap * 1.5
-                        : nil
-                ))
+                // Messages dissolve behind the composer, before the bottom bar.
+                // Measured from the transcript's own edge, the composer's top,
+                // and unbounded above, where they pass under the navigation bar.
+                .mask {
+                    SoftBottomEdge()
+                        .padding(.top, -1_000)
+                        .padding(.bottom, -composerHeight)
+                }
             }
         }
         .task(id: appModel.activeNativeLiveConversationID) {
@@ -175,6 +178,11 @@ struct ChatView: View {
                 chatComposer
                     .padding(.horizontal, ChatPresentationLayout.composerOuterHorizontal)
                     .padding(.top, ChatPresentationLayout.composerOuterTop)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { height in
+                        composerHeight = height
+                    }
                     .padding(.bottom, ChatPresentationLayout.composerOuterBottom)
                     .padding(.bottom, composerBarClearance)
             } else {
@@ -182,13 +190,13 @@ struct ChatView: View {
                 // clear of the keyboard boundary.
                 chatComposer
                     .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.size.height
                     } action: { height in
                         composerHeight = height
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 8)
                     .padding(.bottom, isSystemKeyboardVisible ? 12 : 8)
                     .padding(.bottom, composerBarClearance)
             }
@@ -281,23 +289,6 @@ struct ChatView: View {
             }
         }
         .environment(\.chatTheme, selectedChatTheme)
-    }
-
-    /// Over a wallpaper nothing can paint messages out, so they stop just below
-    /// the composer instead of showing through the bottom bar. Measured from
-    /// the transcript's own edge, which is the composer's top.
-    private struct TranscriptClip: Shape {
-        let roomBelow: CGFloat?
-
-        func path(in rect: CGRect) -> Path {
-            let unbounded: CGFloat = 10_000
-            return Path(CGRect(
-                x: rect.minX - unbounded,
-                y: rect.minY - unbounded,
-                width: rect.width + unbounded * 2,
-                height: rect.height + unbounded + (roomBelow ?? unbounded)
-            ))
-        }
     }
 
     private var composerBarClearance: CGFloat {
