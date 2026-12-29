@@ -47,12 +47,20 @@ async function desktopWindows(desktopSessionsDirectory) {
         try {
           const index = JSON.parse(await readFile(path.join(folder, name), 'utf8'));
           if (!sessionPattern.test(index.cliSessionId ?? '')) throw fail('ARCHIVE_DESKTOP_INDEX_UNREADABLE');
-          windows.push({ sessionId: index.cliSessionId, checkpoint: sessionPattern.test(index.lastAssistantUuid ?? '') ? index.lastAssistantUuid : null });
+          windows.push({ sessionId: index.cliSessionId, checkpoint: sessionPattern.test(index.lastAssistantUuid ?? '') ? index.lastAssistantUuid : null,
+            prior: Array.isArray(index.priorCliSessionIds) ? index.priorCliSessionIds.filter(id => sessionPattern.test(id)) : [] });
         } catch { throw fail('ARCHIVE_DESKTOP_INDEX_UNREADABLE'); }
       }
     }
   }
   return windows;
+}
+
+// Two windows can share one native Session, so predecessors are merged.
+function windowOptions(windows) {
+  const priorSessions = new Map();
+  for (const w of windows) priorSessions.set(w.sessionId, [...(priorSessions.get(w.sessionId) ?? []), ...w.prior]);
+  return { windows: new Map(windows.map(w => [w.sessionId, w.checkpoint])), priorSessions };
 }
 
 export async function runNativeTranscriptArchive({ apply = false, relayUrl, relayToken, fetchImpl,
@@ -83,7 +91,7 @@ export async function runNativeTranscriptArchive({ apply = false, relayUrl, rela
   const results = [];
   for (const projectDirectory of [...folders].sort()) {
     const plan = await planNativeTranscriptArchive({ projectDirectory, now, isOpen, referenced,
-      windows: new Map(windows.map(w => [w.sessionId, w.checkpoint])), historyMode:'continuation' });
+      ...windowOptions(windows), historyMode:'continuation' });
     const label = `${path.basename(projectDirectory).replace(/[^a-z0-9-]/gi, '').toLowerCase()}-${stamp}`;
     const applied = apply && plan.archive.length
       ? await applyNativeTranscriptArchive({ projectDirectory, sessionIds: plan.archive, archiveDirectory, label, expectedDigests:plan.digests,
@@ -98,7 +106,7 @@ export async function runNativeTranscriptArchive({ apply = false, relayUrl, rela
             const currentReferences=new Set([...(await referencedSessions({relayUrl,relayToken,fetchImpl})),...protectedRecovery.sessions]);
             const currentWindows=await desktopWindows(desktopSessionsDirectory);
             const current=await planNativeTranscriptArchive({projectDirectory,now:Date.now(),isOpen,referenced:currentReferences,
-              windows:new Map(currentWindows.map(w=>[w.sessionId,w.checkpoint])),historyMode:'continuation'});
+              ...windowOptions(currentWindows),historyMode:'continuation'});
             if(plan.archive.some(id=>!current.archive.includes(id)))throw fail('ARCHIVE_PLAN_CHANGED');
           } }) : null;
     if(apply){

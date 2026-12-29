@@ -9,6 +9,7 @@ import { readNativeSession } from './native-session-catalog.mjs';
 import { readNativeHistorySources, scanNativeSessionIndex } from './native-session-source-files.mjs';
 // Planning is offline and must read every Rewind copy that carries a needed
 // record (each a full ~12 MB transcript), so it takes a larger explicit bound.
+const MAX_TRANSCRIPT_BYTES = 512 * 1024 * 1024;
 const OFFLINE_SOURCE_LIMITS = { maxSourceFiles: 4096, maxSourceBytes: 2 * 1024 * 1024 * 1024 };
 import { nativeDisplayChain, projectNativeHistory } from './native-session-history.mjs';
 const fail = code => Object.assign(new Error(code), { code });
@@ -23,10 +24,10 @@ const lastAssistant = snapshot => snapshot.entries.filter(e => !e.isSidechain).f
  * need to rebuild their full history. Each kept session's history must read
  * identically from the kept files alone, or nothing is archived.
  */
-export async function planNativeTranscriptArchive({ projectDirectory, windows = new Map(), referenced = new Set(),
+export async function planNativeTranscriptArchive({ projectDirectory, windows = new Map(), priorSessions = new Map(), referenced = new Set(),
   isOpen = async () => false, now = Date.now(), recentMs = 5 * 60 * 1000, historyMode = 'complete' }) {
   if (!['complete', 'continuation'].includes(historyMode)) throw fail('ARCHIVE_INVALID_MODE');
-  if (historyMode === 'continuation') return planContinuationArchive({ projectDirectory, windows, referenced, isOpen, now, recentMs });
+  if (historyMode === 'continuation') return planContinuationArchive({ projectDirectory, windows, priorSessions, referenced, isOpen, now, recentMs });
   const index = await scanNativeSessionIndex(projectDirectory);
   const ids = [...index.keys()];
   const sizes = new Map(), reasons = new Map();
@@ -112,7 +113,7 @@ export async function planNativeTranscriptArchive({ projectDirectory, windows = 
 // Continuation resumes the physical chain in the kept JSONL, including its
 // compact summary. logicalParentUuid is a display-history link, not an SDK
 // execution dependency. Keep entire files; never prune records inside them.
-async function planContinuationArchive({ projectDirectory, windows, referenced, isOpen, now, recentMs }) {
+async function planContinuationArchive({ projectDirectory, windows, priorSessions, referenced, isOpen, now, recentMs }) {
   const files = (await readdir(projectDirectory, { withFileTypes:true }))
     .filter(f=>f.isFile() && sessionPattern.test(f.name.slice(0,-6)) && f.name.endsWith('.jsonl'))
     .sort((a,b)=>a.name.localeCompare(b.name));
@@ -125,8 +126,11 @@ async function planContinuationArchive({ projectDirectory, windows, referenced, 
     const info=await stat(absolute);scanned+=info.size;
     if(scanned>4*1024*1024*1024)throw fail('NATIVE_SOURCE_SCAN_LIMIT');
     sizes.set(id,info.size);
-    try { digests[file.name]=(await readOnlyFileSnapshot(absolute,64*1024*1024)).revision; }
-    catch { add(id,'unreadable'); }
+    try { digests[file.name]=(await readOnlyFileSnapshot(absolute,MAX_TRANSCRIPT_BYTES)).revision; }
+    catch(error) {
+      add(id,'unreadable');
+      if(error.code==='NATIVE_FILE_CHANGED_DURING_READ')add(id,'recent');
+    }
     if(windows.has(id))add(id,'window');
     // The existing server reference set is intentionally conservative: it also
     // protects older checkpoints that legacy conversations may still edit.
@@ -134,10 +138,14 @@ async function planContinuationArchive({ projectDirectory, windows, referenced, 
     if(now-info.mtimeMs<recentMs)add(id,'recent');
     if(await isOpen(id))add(id,'open');
   }
-  let uncertain=null;
-  for(const id of keep.keys()){
+  // Roots are the Sessions something still uses. A file kept only because a
+  // root names its companion bundle, or because it cannot be read, is not one:
+  // nothing continues it, so its own old dependencies are not needed.
+  const roots=[...keep].filter(([,reasons])=>reasons.some(reason=>reason!=='unreadable')).map(([id])=>id);
+  const uncertain=[];
+  for(const id of roots){
     try{
-      const root=await readNativeSession(projectDirectory,id);
+      const root=await readNativeSession(projectDirectory,id,{maxBytes:MAX_TRANSCRIPT_BYTES});
       if(root.revision!==digests[`${id}.jsonl`])throw fail('ARCHIVE_PLAN_CHANGED');
       const carriers=root.entries.filter(e=>!e.isSidechain && ['user','assistant','system','attachment'].includes(e.type) && typeof e.uuid==='string' && Object.hasOwn(e,'parentUuid'));
       const byId=new Map();
@@ -162,12 +170,22 @@ async function planContinuationArchive({ projectDirectory, windows, referenced, 
       if(checkpoint&&!current.ancestry.has(checkpoint))throw fail('EXPLICIT_BRANCH_SELECTION_REQUIRED');
       verified.push({sessionId:id,readable:true,executionIdentical:true,checkpointId:tail.uuid,revision:root.revision});
     }catch(error){
-      uncertain=id;verified.push({sessionId:id,readable:false,reason:error.code??error.runtimeCode??'INVALID_NATIVE_EXECUTION'});
+      uncertain.push(id);verified.push({sessionId:id,readable:false,reason:error.code??error.runtimeCode??'INVALID_NATIVE_EXECUTION'});
     }
   }
-  // A broken/unknown kept root cannot prove its native dependencies. Preserve
-  // this whole project rather than guessing which old file might repair it.
-  if(uncertain)for(const file of files)add(file.name.slice(0,-6),`unverified_execution:${uncertain}`);
+  // A broken/unknown kept root cannot prove its native dependencies. Desktop
+  // records which Sessions a window grew out of: keep those and every Session
+  // the root names. Without that record, preserve the whole project rather than
+  // guessing which old file might repair it.
+  for(const id of uncertain){
+    const prior=new Set(windows.has(id)?priorSessions.get(id):[]);
+    let text=null;
+    if(prior.size)try{ text=(await readOnlyFileSnapshot(path.join(projectDirectory,`${id}.jsonl`),MAX_TRANSCRIPT_BYTES)).bytes; }catch{ /* Keep everything below. */ }
+    for(const file of files){
+      const source=file.name.slice(0,-6);
+      if(!text || source===id || prior.has(source) || text.includes(source))add(source,`unverified_execution:${id}`);
+    }
+  }
   const archive=files.map(f=>f.name.slice(0,-6)).filter(id=>!keep.has(id));
   const bytes=ids=>ids.reduce((n,id)=>n+sizes.get(id),0);
   return {projectDirectory,historyMode:'continuation',keep:[...keep].sort(([a],[b])=>a.localeCompare(b)).map(([sessionId,reasons])=>({sessionId,reasons})),archive,

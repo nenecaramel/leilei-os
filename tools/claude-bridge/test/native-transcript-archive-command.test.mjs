@@ -194,3 +194,15 @@ test('an empty blocked directory is not an outstanding recovery receipt', async 
     assert.equal(plan.results[0].archive,1);
   } finally {await rm(f.root,{recursive:true,force:true});}
 });
+test('an unreadable window keeps the predecessors Desktop records, merged across windows sharing it',async()=>{
+ const f=await fixture();
+ const fetchImpl=async()=>new Response(JSON.stringify({success:true,data:{sessionIds:[]}}));
+ const window=(n,prior)=>writeFile(path.join(f.desktopSessionsDirectory,'acct','org',`local_${id(n)}.json`),
+  JSON.stringify({cliSessionId:id(1),lastAssistantUuid:id(999),priorCliSessionIds:prior}));
+ try{
+  await window(9,[id(2),'not-a-session']);await window(10,[]);
+  const applied=await runNativeTranscriptArchive({...f,apply:true,relayUrl:'https://relay.invalid',relayToken:'T',fetchImpl});
+  assert.deepEqual([applied.results[0].keep,applied.results[0].archive,applied.results[0].unverified],[2,1,1]);
+  assert.deepEqual((await readdir(f.project)).sort(),[`${id(1)}.jsonl`,`${id(2)}.jsonl`]);
+ }finally{await rm(f.root,{recursive:true,force:true});}
+});
