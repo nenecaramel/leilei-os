@@ -8,14 +8,18 @@ function fixture({identity=sid,initIdentity=sid,missingReceipt=false,failClose=f
  let constructed;const started=new Promise(r=>{constructed=r;});
  const output=queue(),inputs=[],admissions=[];let calls=0,closed=0,options;
  const entries=[{type:'user',uuid:prior,parentUuid:null,sessionId:sid,message:{role:'user',content:'synthetic'}},{type:'assistant',uuid:cp,parentUuid:prior,sessionId:sid,message:{role:'assistant',content:[]}}];
- const queryImpl=({prompt,options:opts})=>{calls++;options=opts;constructed();
+ const marks=[];let marking=0,mark=async()=>({response:{rewound:true}});
+ // The short process that only writes Claude Code's rewind mark: no input, no resumeSessionAt.
+ const markQuery=opts=>{assert.equal(calls,0,'before the turn starts');marking++;let end;const over=new Promise(r=>{end=r;});
+  return {request:async body=>{marks.push({body,options:opts});return mark();},close(){marking=0;end();},async *[Symbol.asyncIterator](){await over;}};};
+ const queryImpl=({prompt,options:opts})=>{if(!opts.settings?.hooks)return markQuery(opts);assert.equal(marking,0,'never two writers');calls++;options=opts;constructed();
   if(!missingReceipt)queueMicrotask(()=>{const receipt=opts.settings.hooks.SessionStart[0].hooks[0].command.match(/'([^']+)'$/)[1];output.push({type:'system',subtype:'hook_response',hook_event:'SessionStart',stdout:receipt,outcome:'success',exit_code:0,session_id:identity});});
   (async()=>{for await(const input of prompt){inputs.push(input);output.push({type:'command_lifecycle',state:'queued',command_uuid:input.uuid,session_id:sid});output.push({type:'system',subtype:'init',session_id:initIdentity});output.push({type:'result',subtype:'success',session_id:initIdentity,user_message_uuid:input.uuid});}})();
   return {close(){closed++;if(failClose){failClose=false;throw Error('synthetic close failure');}output.end();},async *[Symbol.asyncIterator](){yield* output;}};
  };
  const transport=new AgentSdkClaudeTransport({environment:{},cwd:'/synthetic',queryImpl:loadQuery?null:queryImpl,...(loadQuery?{loadQuery}:{}),sessionStore,sessionMessagesImpl:async()=>local?[{}]:[],importSessionToStoreImpl:async(_id,store)=>{await store.append({sessionId:sid},entries);}});
  const opts={authorize:async context=>{admissions.push(context);return true;},onBackgroundResult:async()=>{}};
- return {transport,entries,output,inputs,admissions,queryImpl,opts,started,get calls(){return calls;},get closed(){return closed;},get options(){return options;},open(extra={}){return transport.restorePersistentSession(spec,{...opts,...extra});}};
+ return {transport,marks,set mark(value){mark=value;},entries,output,inputs,admissions,queryImpl,opts,started,get calls(){return calls;},get closed(){return closed;},get options(){return options;},open(extra={}){return transport.restorePersistentSession(spec,{...opts,...extra});}};
 }
 test('native persistent resume verifies startup identity then continues two turns in the original query',async t=>{
  const f=fixture();const host=await f.open();t.after(()=>host.close());assert.equal(f.inputs.length,0);
@@ -82,6 +86,27 @@ test('an edit rewinds its own session in place over LeileiOS-written turns',asyn
  const host=await f.transport.restorePersistentSession({...spec,source:'human',rewind:true},f.opts);t.after(()=>host.close());
  assert.equal(f.options.resume,sid);assert.equal(f.options.resumeSessionAt,cp);assert.equal(f.options.forkSession,undefined);
  const turn=await host.submit('edited',{id:inputId,source:'human'});assert.equal(turn.providerSessionId,sid);
+});
+test('an edit has Claude Code mark what it takes back, from the oldest dropped prompt',async t=>{
+ const f=fixture(),second='66666666-6666-4666-8666-666666666667',tool='66666666-6666-4666-8666-666666666668';f.entries.push(...later('sdk-ts'));const [{uuid:first},{uuid:reply}]=f.entries.slice(-2);
+ f.entries.push({type:'user',uuid:tool,parentUuid:reply,sessionId:sid,entrypoint:'sdk-ts',message:{role:'user',content:[{type:'tool_result',tool_use_id:'x',content:'ok'}]}},
+  {type:'user',uuid:second,parentUuid:tool,sessionId:sid,entrypoint:'sdk-ts',message:{role:'user',content:[{type:'text',text:'last'}]}});
+ const host=await f.transport.restorePersistentSession({...spec,source:'human',rewind:true},f.opts);t.after(()=>host.close());
+ assert.deepEqual(f.marks.map(m=>m.body),[{subtype:'rewind_conversation',target_message_uuid:first,last_seen_user_message_uuid:second}]);
+ const {options}=f.marks[0];assert.equal(options.resume,sid);assert.deepEqual([options.tools,options.settingSources],[[],[]]);assert.equal(options.env.CLAUDE_CODE_DISABLE_CRON,'1');assert.equal(options.settings.disableAllHooks,true);
+});
+test('an edit goes ahead when the mark is refused or fails, and asks for none when nothing is dropped',async t=>{
+ for(const answer of [async()=>({response:{rewound:false}}),async()=>{throw Error('synthetic refusal');}]){
+  const f=fixture();f.mark=answer;f.entries.push(...later('sdk-ts'));
+  const host=await f.transport.restorePersistentSession({...spec,source:'human',rewind:true},f.opts);t.after(()=>host.close());
+  assert.equal(f.marks.length,1);assert.equal(f.options.resumeSessionAt,cp);
+ }
+ const f=fixture();const host=await f.transport.restorePersistentSession({...spec,source:'human',rewind:true},f.opts);t.after(()=>host.close());assert.equal(f.marks.length,0);
+});
+test('a mark that never answers is given up',async()=>{
+ const {markNativeRewind}=await import('../src/native-rewind-mark.mjs');let closed=0;
+ const query={request:()=>new Promise(()=>{}),close(){closed++;},async *[Symbol.asyncIterator](){await new Promise(()=>{});}};
+ assert.equal(await markNativeRewind({queryImpl:()=>query,sessionId:sid,targetId:cp,lastId:cp,cwd:'/synthetic',environment:{},timeoutMs:20}),false);assert.ok(closed>0);
 });
 test('without rewind the same later turns remain unsynchronized history',async()=>{
  const f=fixture();f.entries.push(...later('sdk-ts'));await assert.rejects(f.open(),/unsynchronized|history/i);assert.equal(f.calls,0);

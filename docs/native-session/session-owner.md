@@ -88,6 +88,9 @@ native session file, and once more when a turn that starts a new line commits:
    so they rotate by operation. A retry resends a user message whose canonical
    id is already in the transcript, so its native input uuid is the preparation
    id (`nativeInputId`), also in the failed-input list a later send carries.
+   Before that turn starts, a short process asks Claude Code to record what is
+   taken back (`rewind_conversation`), so Desktop hides it too; a turn goes ahead
+   when that fails.
    No edit or retry copies a transcript any more. The Mac only rewinds
    over records written by LeileiOS (`entrypoint = 'sdk-ts'`) and never past the
    latest compact boundary. Wake prepares with `runtime_mode = 'fork'`

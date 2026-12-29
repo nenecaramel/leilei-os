@@ -7,7 +7,7 @@ import {
   sdkAuthenticationFailureTailStart,
   sdkFailedReplyTailStart,
 } from "./agent-sdk-transport-support.mjs";
-import { isImageSourceNotice } from "./user-message-content.mjs";
+import { isImageSourceNotice, isPlainUserInput } from "./user-message-content.mjs";
 import { isDesktopWindowNote } from "./desktop-window-note.mjs";
 
 /**
@@ -76,9 +76,14 @@ export class AgentSdkLocalCheckpoints {
       throw runtimeError("Edit cannot rewind past the latest native compaction.", { runtimeCode: "PROVIDER_SESSION_CONFLICT" });
     }
     const byId = new Map(this.chainEntries(verified.prefix).map(entry => [entry.uuid, entry]));
+    const prompts = [];
     for (let id = tailId; id !== checkpointId; id = byId.get(id).parentUuid) {
-      if (byId.get(id).entrypoint !== "sdk-ts" && !isDesktopWindowNote(byId.get(id))) throw conflict();
+      const entry = byId.get(id);
+      if (entry.entrypoint !== "sdk-ts" && !isDesktopWindowNote(entry)) throw conflict();
+      if (entry.type === "user" && entry.entrypoint === "sdk-ts" && !entry.isMeta && isPlainUserInput(entry.message?.content)) prompts.push(id);
     }
+    // Newest first: the prompts this rewind takes back.
+    return { targetId: prompts.at(-1) ?? null, lastId: prompts[0] ?? null };
   }
 
   async validateLocalResumeTail(sessionId, checkpointId, userMessageUuid, failedUserMessageUuids) {

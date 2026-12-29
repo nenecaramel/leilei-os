@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { observeNativeSessionStartup } from "./native-session-startup-identity.mjs";
 import { durableCheckpointPrefix } from "./provider-checkpoint-prefix.mjs";
+import { markNativeRewind } from "./native-rewind-mark.mjs";
 import { createAgentSdkSessionHost } from "./agent-sdk-session-host.mjs";
 import { createScheduledInputGuard, nativeAutonomousCommandId } from "./agent-sdk-scheduled-input.mjs";
 import { createAgentSdkQuestionCallback } from "./agent-sdk-question.mjs";
@@ -59,6 +60,11 @@ export async function openAgentSdkPersistentSession(owner, checkpoints, options 
         // Re-read after asynchronous SDK loading: the ancestry cache cannot
         // prove Desktop has not advanced the source transcript in the meantime.
         await admit("input", restore.inputId, restore.source);
+        if (restore.rewind) {
+          const { targetId, lastId } = await validateRestoreTail();
+          assertLive("input");
+          if (targetId) await markNativeRewind({ queryImpl, sessionId: restore.sessionId, targetId, lastId, cwd: owner.cwd, environment: owner.environment });
+        }
         await validateRestoreTail();
         assertLive("input");
         startupReady = new Promise((resolve, reject) => {
