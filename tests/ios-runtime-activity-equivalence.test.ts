@@ -87,7 +87,7 @@ function conserve(file: string, source: string) {
     assert.match(source,/else if task\.isCancelled/);
     assert.match(source,/else if task\.isTerminal/);
     assert.match(source,/turnIsActive\s*\|\|\s*task\.isBackgrounded == true/);
-    assert.match(source,/if iMessageWallpaperVisible \{\s*content[\s\S]*?\.glassEffect\(/);
+    assert.match(source,/if iMessageGlassCards \{\s*content[\s\S]*?\.glassEffect\(/);
     assert.match(source,/else \{\s*content\s*\}/);
     return;
   }
@@ -109,7 +109,7 @@ function conserve(file: string, source: string) {
       'tertiaryDetail: resourceDetail',
       'status: isError ? "Failed" : "Done"',
     ]) assert.ok(source.includes(required), 'Tool boundary: '+required);
-    assert.match(source,/private struct NativeLiveToolWallpaperGlass: ViewModifier/);
+    assert.match(source,/private struct NativeLiveToolGlass: ViewModifier/);
     assert.match(source,/if enabled \{\s*content\.glassEffect/);
     assert.match(source,/else \{\s*content\s*\}/);
     assert.equal(normalize(source.slice(source.indexOf('enum NativeLiveToolCallState:'), source.indexOf('struct NativeLiveToolCallCard:'))),

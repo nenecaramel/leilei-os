@@ -2,22 +2,22 @@ import SwiftUI
 import UIKit
 
 // Match the native regular glass used by Tool rows and the iMessage input.
-// Original and chats without a wallpaper retain each renderer's old fill.
+// Original retains each renderer's old fill.
 struct NativeLiveIMessageContentPanel: ViewModifier {
-    @Environment(\.iMessageWallpaperVisible) private var iMessageWallpaperVisible
+    @Environment(\.iMessageGlassCards) private var iMessageGlassCards
     let originalOpacity: Double
     let originalCornerRadius: CGFloat
     var embeddedInGlass: Bool = false
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if iMessageWallpaperVisible {
+        if iMessageGlassCards {
             if embeddedInGlass {
                 content
             } else {
                 content
-                    .foregroundStyle(Color(red: 0.17, green: 0.20, blue: 0.23))
-                    .tint(Color(red: 0.17, green: 0.20, blue: 0.23))
+                    .foregroundStyle(NativeLiveActivityGlassText.primaryColor)
+                    .tint(NativeLiveActivityGlassText.primaryColor)
                     .glassEffect(
                         .regular,
                         in: RoundedRectangle(cornerRadius: 11, style: .continuous)

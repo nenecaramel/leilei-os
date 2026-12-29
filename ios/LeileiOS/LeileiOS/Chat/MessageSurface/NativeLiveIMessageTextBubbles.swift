@@ -234,12 +234,13 @@ private struct NativeLiveIMessageAssistantTextBubble: View {
 // Sits 6pt right of the bubble, inside the 70pt clearance; it never changes
 // the bubble's layout and takes no touches. Nil renders nothing.
 private struct NativeLiveIMessageTrailingTimestamp: View {
+    @Environment(\.iMessageWallpaperVisible) private var iMessageWallpaperVisible
     let text: String?
 
     var body: some View {
         Text(text ?? "")
             .font(.system(size: 10)).tracking(0.12)
-            .foregroundStyle(Color.white.opacity(0.98))
+            .foregroundStyle(iMessageWallpaperVisible ? Color.white.opacity(0.98) : Color.secondary)
             .lineLimit(1)
             .fixedSize()
             // Anchored at the text's trailing edge: skip the bubble inset, then 6pt.

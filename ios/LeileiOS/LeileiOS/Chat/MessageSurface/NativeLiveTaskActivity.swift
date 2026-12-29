@@ -2,29 +2,37 @@ import SwiftUI
 import Foundation
 
 // Compact Tool-list glass for task headings and status/history sub-rows.
-// No visual changes without an iMessage wallpaper; child cards remain separate.
+// Original keeps plain rows; child cards remain separate.
 enum NativeLiveActivityGlassText {
-    static let primaryColor = Color(red: 0.17, green: 0.20, blue: 0.23)
+    // Glass turns dark in dark mode, so its text has to turn light.
+    static let primaryColor = color(light: UIColor(red: 0.17, green: 0.20, blue: 0.23, alpha: 1), darkOpacity: 0.92)
+    static let secondaryColor = color(light: .black.withAlphaComponent(0.64), darkOpacity: 0.64)
+    static let tertiaryColor = color(light: .black.withAlphaComponent(0.48), darkOpacity: 0.48)
+
+    private static func color(light: UIColor, darkOpacity: CGFloat) -> Color {
+        let dark = UIColor.white.withAlphaComponent(darkOpacity)
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
 
     static func primary(_ enabled: Bool) -> AnyShapeStyle {
         enabled ? AnyShapeStyle(primaryColor) : AnyShapeStyle(HierarchicalShapeStyle.primary)
     }
 
     static func secondary(_ enabled: Bool) -> AnyShapeStyle {
-        enabled ? AnyShapeStyle(Color.black.opacity(0.64)) : AnyShapeStyle(HierarchicalShapeStyle.secondary)
+        enabled ? AnyShapeStyle(secondaryColor) : AnyShapeStyle(HierarchicalShapeStyle.secondary)
     }
 
     static func tertiary(_ enabled: Bool) -> AnyShapeStyle {
-        enabled ? AnyShapeStyle(Color.black.opacity(0.48)) : AnyShapeStyle(HierarchicalShapeStyle.tertiary)
+        enabled ? AnyShapeStyle(tertiaryColor) : AnyShapeStyle(HierarchicalShapeStyle.tertiary)
     }
 }
 
 struct NativeLiveActivityGlassRow: ViewModifier {
-    @Environment(\.iMessageWallpaperVisible) private var iMessageWallpaperVisible
+    @Environment(\.iMessageGlassCards) private var iMessageGlassCards
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if iMessageWallpaperVisible {
+        if iMessageGlassCards {
             content
                 .padding(.horizontal, 11)
                 .padding(.vertical, 9)
@@ -40,14 +48,14 @@ struct NativeLiveActivityGlassRow: ViewModifier {
 }
 
 struct NativeLiveLifecycleActivityRow: View {
-    @Environment(\.iMessageWallpaperVisible) private var iMessageWallpaperVisible
+    @Environment(\.iMessageGlassCards) private var iMessageGlassCards
     let lifecycle:
         NativeLiveTurnActivityProjection.LifecycleActivity
 
     var body: some View {
         HStack(spacing: 8) {
             if lifecycle.kind == "api_retry" {
-                if iMessageWallpaperVisible {
+                if iMessageGlassCards {
                     ProgressView()
                         .controlSize(.mini)
                         .tint(NativeLiveActivityGlassText.primaryColor)
@@ -58,12 +66,12 @@ struct NativeLiveLifecycleActivityRow: View {
             } else {
                 Image(systemName: "clock")
                     .font(.system(size: 12.5))
-                    .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageWallpaperVisible))
+                    .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageGlassCards))
             }
 
             Text(lifecycle.title)
                 .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(NativeLiveActivityGlassText.primary(iMessageWallpaperVisible))
+                .foregroundStyle(NativeLiveActivityGlassText.primary(iMessageGlassCards))
                 .lineLimit(1)
 
             Spacer(minLength: 8)
@@ -72,16 +80,16 @@ struct NativeLiveLifecycleActivityRow: View {
                !detail.isEmpty {
                 Text(detail)
                     .font(.caption)
-                    .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageWallpaperVisible))
+                    .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageGlassCards))
             }
         }
-        .padding(.horizontal, iMessageWallpaperVisible ? 0 : 5)
+        .padding(.horizontal, iMessageGlassCards ? 0 : 5)
         .modifier(NativeLiveActivityGlassRow())
     }
 }
 
 struct NativeLiveTaskActivityRow: View {
-    @Environment(\.iMessageWallpaperVisible) private var iMessageWallpaperVisible
+    @Environment(\.iMessageGlassCards) private var iMessageGlassCards
     let task: NativeLiveTurnActivityProjection.TaskActivity
     var prepareID: String? = nil
     @State private var showingTasks = false
@@ -111,7 +119,7 @@ struct NativeLiveTaskActivityRow: View {
                             size: 13.5,
                             weight: .medium
                         ))
-                        .foregroundStyle(NativeLiveActivityGlassText.primary(iMessageWallpaperVisible))
+                        .foregroundStyle(NativeLiveActivityGlassText.primary(iMessageGlassCards))
                         .lineLimit(2)
 
                     HStack(spacing: 6) {
@@ -136,7 +144,7 @@ struct NativeLiveTaskActivityRow: View {
                         }
                     }
                     .font(.caption)
-                    .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageWallpaperVisible))
+                    .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageGlassCards))
                 }
 
                 Spacer(minLength: 0)
@@ -187,19 +195,19 @@ struct NativeLiveTaskActivityRow: View {
         if task.isFailed {
             Image(systemName: "exclamationmark.circle")
                 .font(.system(size: 12.5))
-                .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageWallpaperVisible))
+                .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageGlassCards))
         } else if task.isCancelled {
             Image(systemName: "xmark.circle")
                 .font(.system(size: 12.5))
-                .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageWallpaperVisible))
+                .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageGlassCards))
         } else if task.isTerminal {
             Image(systemName: "checkmark.circle")
                 .font(.system(size: 12.5))
-                .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageWallpaperVisible))
+                .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageGlassCards))
         } else if task.isCurrentlyActive,
                   turnIsActive
                     || task.isBackgrounded == true {
-            if iMessageWallpaperVisible {
+            if iMessageGlassCards {
                 ProgressView()
                     .controlSize(.mini)
                     .tint(NativeLiveActivityGlassText.primaryColor)
@@ -210,13 +218,13 @@ struct NativeLiveTaskActivityRow: View {
         } else {
             Image(systemName: "circle")
                 .font(.system(size: 10.5))
-                .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageWallpaperVisible))
+                .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageGlassCards))
         }
     }
 }
 
 struct NativeLiveTaskResourceRow: View {
-    @Environment(\.iMessageWallpaperVisible) private var iMessageWallpaperVisible
+    @Environment(\.iMessageGlassCards) private var iMessageGlassCards
     let task: NativeLiveTurnActivityProjection.TaskActivity
 
     @State private var isShowingResources = false
@@ -228,27 +236,27 @@ struct NativeLiveTaskResourceRow: View {
             HStack(spacing: 8) {
                 Image(systemName: "link")
                     .font(.system(size: 12.5))
-                    .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageWallpaperVisible))
+                    .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageGlassCards))
 
                 Text("Resources")
                     .font(.system(
                         size: 13.5,
                         weight: .medium
                     ))
-                    .foregroundStyle(NativeLiveActivityGlassText.primary(iMessageWallpaperVisible))
+                    .foregroundStyle(NativeLiveActivityGlassText.primary(iMessageGlassCards))
 
                 Spacer(minLength: 8)
 
                 Text(String(task.resourceLinks.count))
                     .font(.caption)
-                    .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageWallpaperVisible))
+                    .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageGlassCards))
 
                 Image(systemName: "chevron.right")
                     .font(.system(
                         size: 10.5,
                         weight: .semibold
                     ))
-                    .foregroundStyle(NativeLiveActivityGlassText.tertiary(iMessageWallpaperVisible))
+                    .foregroundStyle(NativeLiveActivityGlassText.tertiary(iMessageGlassCards))
             }
             .contentShape(Rectangle())
         }

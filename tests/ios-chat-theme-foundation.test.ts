@@ -269,7 +269,7 @@ test('a single local wallpaper serves every iMessage conversation without changi
   assert.match(settings, /Restore Default Background/);
 });
 
-test('only wallpaper-backed iMessage process headers get contrasting white labels', () => {
+test('only wallpaper-backed iMessage process headers and the turn time get white labels', () => {
   const theme = read('Chat/ChatTheme.swift');
   const chat = read('Chat/ChatView.swift');
   const thinking = read('Chat/MessageSurface/NativeLiveVisibleThinkingSurface.swift');
@@ -282,9 +282,12 @@ test('only wallpaper-backed iMessage process headers get contrasting white label
   const shell = read('Navigation/AppShell.swift');
   assert.match(shell, /wallpaperVisible: isWallpaperChatVisible/);
 
-  for (const file of [thinking, activity]) {
+  const stamp = bubble.slice(bubble.indexOf('private struct NativeLiveIMessageTrailingTimestamp'));
+  for (const file of [thinking, activity, stamp]) {
     assert.match(file, /@Environment\(\\\.iMessageWallpaperVisible\) private var iMessageWallpaperVisible/);
   }
+  // On the plain page a white time would disappear.
+  assert.match(stamp, /\.foregroundStyle\(iMessageWallpaperVisible \? /);
   assert.match(thinking, /Text\("Thought process"\)/);
   assert.match(activity, /Text\(header\)/);
   assert.match(activity, /expansion.toggleActivity\(\)/);
@@ -327,16 +330,14 @@ test('iMessage offers persisted, independent color and opacity controls for both
 });
 
 
-test('wallpaper-backed Tool and Tool result switch to their glass modifier only when wallpaper is visible', () => {
+test('iMessage Tool and Tool result use glass with or without a wallpaper; Original does not', () => {
   const tools = read('Chat/MessageSurface/NativeLiveToolActivity.swift');
   const theme = read('Chat/ChatTheme.swift');
   const settings = read('Navigation/Settings/SettingsHomeContent.swift');
 
-  // Glass applies only when wallpaper is actually visible.
-  assert.match(theme, /static let defaultValue = false/);
-  const shell = read('Navigation/AppShell.swift');
-  assert.match(shell, /wallpaperVisible: isWallpaperChatVisible/);
-  assert.match(tools, /private struct NativeLiveToolWallpaperGlass: ViewModifier/);
+  // Glass follows the theme, not the wallpaper.
+  assert.match(theme, /var iMessageGlassCards: Bool \{ chatTheme == \.iMessage \}/);
+  assert.match(tools, /private struct NativeLiveToolGlass: ViewModifier/);
   assert.match(tools, /else \{\s*content\s*\}/);
 
   const call = tools.slice(
@@ -344,12 +345,12 @@ test('wallpaper-backed Tool and Tool result switch to their glass modifier only 
     tools.indexOf('struct NativeLiveToolResultCard: View')
   );
   const result = tools.slice(tools.indexOf('struct NativeLiveToolResultCard: View'));
-  assert.match(call, /@Environment\(\\\.iMessageWallpaperVisible\) private var iMessageWallpaperVisible/);
-  assert.match(call, /\.modifier\(NativeLiveToolWallpaperGlass\(enabled: iMessageWallpaperVisible\)\)/);
-  assert.match(call, /case \.running:\s*if iMessageWallpaperVisible \{/);
+  assert.match(call, /@Environment\(\\\.iMessageGlassCards\) private var iMessageGlassCards/);
+  assert.match(call, /\.modifier\(NativeLiveToolGlass\(enabled: iMessageGlassCards\)\)/);
+  assert.match(call, /case \.running:\s*if iMessageGlassCards \{/);
   assert.match(call, /\.sheet\(isPresented: \$isShowingDetails\)/);
 
-  assert.match(result, /\.modifier\(NativeLiveToolWallpaperGlass\(enabled: iMessageWallpaperVisible\)\)/);
+  assert.match(result, /\.modifier\(NativeLiveToolGlass\(enabled: iMessageGlassCards\)\)/);
   assert.match(result, /\.sheet\(isPresented: \$isShowingDetails\)/);
 
   // Bubble palette controls stay available.
@@ -429,7 +430,7 @@ test('both sides of the sidebar card receive the shell environment without copyi
   assert.match(deck, /view\.accessibilityElements = isOpen/);
 });
 
-test('iMessage rich structured content shares one wallpaper-aware panel across renderers', () => {
+test('iMessage rich structured content shares one theme-aware panel across renderers', () => {
   const source = read('Chat/MessageSurface/NativeLiveCodeRenderer.swift');
   const visual = read('Chat/MessageSurface/NativeLiveVisualSurface.swift');
   const svg = read('Chat/MessageSurface/NativeLiveSVGRenderer.swift');
@@ -441,11 +442,11 @@ test('iMessage rich structured content shares one wallpaper-aware panel across r
   const math = read('Chat/MessageSurface/NativeLiveMathRenderer.swift');
   const tool = read('Chat/MessageSurface/NativeLiveToolActivity.swift');
 
-  // Every rich renderer goes through one wallpaper-aware panel modifier.
-  assert.match(tool, /NativeLiveToolWallpaperGlass: ViewModifier/);
+  // Every rich renderer goes through one theme-aware panel modifier.
+  assert.match(tool, /NativeLiveToolGlass: ViewModifier/);
   assert.match(source, /struct NativeLiveIMessageContentPanel: ViewModifier/);
-  assert.match(source, /@Environment\(\\\.iMessageWallpaperVisible\) private var iMessageWallpaperVisible/);
-  assert.match(source, /if iMessageWallpaperVisible \{/);
+  assert.match(source, /@Environment\(\\\.iMessageGlassCards\) private var iMessageGlassCards/);
+  assert.match(source, /if iMessageGlassCards \{/);
 
   // Code, table, diff and LaTeX fallback share one source panel. Keep
   // scrolling, copy and column alignment.
@@ -484,11 +485,11 @@ test('iMessage rich structured content shares one wallpaper-aware panel across r
     blocks.indexOf('private struct NativeLiveVisualFallbackView: View')
   );
   assert.doesNotMatch(visualNode, /\.glassEffect\(|\.modifier\(NativeLiveIMessageContentPanel/);
-  assert.match(tool, /private struct NativeLiveToolWallpaperGlass: ViewModifier/);
+  assert.match(tool, /private struct NativeLiveToolGlass: ViewModifier/);
 });
 
 
-test('ordinary file and Spotify cards reuse wallpaper-only iMessage glass without changing Original or media actions', () => {
+test('ordinary file and Spotify cards reuse iMessage glass without changing Original or media actions', () => {
   const media = read('Chat/MessageSurface/NativeLiveMediaRenderer.swift');
   const spotify = read('Chat/MessageSurface/NativeLiveSpotifyCard.swift');
   const shared = read('Chat/MessageSurface/NativeLiveCodeRenderer.swift');
@@ -502,7 +503,7 @@ test('ordinary file and Spotify cards reuse wallpaper-only iMessage glass withou
   assert.match(spotify, /\.modifier\(NativeLiveIMessageContentPanel\(/);
   assert.match(spotify, /if let url = entity\.url \{ openURL\(url\) \}/);
   assert.match(spotify, /NativeLiveToolDetailSheet\(/);
-  assert.match(shared, /if iMessageWallpaperVisible \{/);
+  assert.match(shared, /if iMessageGlassCards \{/);
   assert.match(shared, /else if originalOpacity > 0 \{\s*content\.background\(/);
 });
 
