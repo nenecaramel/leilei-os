@@ -15,7 +15,7 @@ import type {
 } from "../relay/native-live-work-wake.js";
 
 // The only list of slots the Mac may ask to fire.
-export const NATIVE_LIVE_SILENCE_WAKE_SLOTS = ["post_turn_idle", "long_idle"] as const;
+export const NATIVE_LIVE_SILENCE_WAKE_SLOTS = ["long_idle"] as const;
 export type NativeLiveSilenceWakeSlot = (typeof NATIVE_LIVE_SILENCE_WAKE_SLOTS)[number];
 
 export function isSilenceWakeSlot(value: unknown): value is NativeLiveSilenceWakeSlot {
@@ -33,9 +33,7 @@ export type NativeLiveWakeReceipt = {
 export type NativeLiveSilenceWakeSchedule = {
   epochId: string;
   conversationId: string;
-  postTurnDueAt: string;
   longIdleDueAt: string;
-  postTurnConsumed: boolean;
   longIdleConsumed: boolean;
 };
 
@@ -56,36 +54,12 @@ export type NativeLiveSilenceWakeFireResult =
       schedule: NativeLiveSilenceWakeSchedule | null;
     };
 
-// Post-reply wake: 2–5 minutes after the reply (owner's choice, 10/22).
-const POST_TURN_MIN_MS = 2 * 60_000;
-const POST_TURN_SPAN_MS = 3 * 60_000;
-// Recurring wake (owner's choice, 10/29): every 30–40 minutes after the later of
-// Claude's last message and the last wake, so the prompt cache stays warm, until
-// she replies. The owner turns Wake off at night; the limit is only a backstop.
-const RECURRING_IDLE_MIN_MS = 30 * 60_000;
-const RECURRING_IDLE_SPAN_MS = 10 * 60_000;
+// Recurring wake (owner's choice, 12/30): every 90–120 minutes after the later of
+// Claude's last message and the last wake, until she replies. There is no
+// separate wake right after a reply. The limit is only a backstop.
+const RECURRING_IDLE_MIN_MS = 90 * 60_000;
+const RECURRING_IDLE_SPAN_MS = 30 * 60_000;
 export const RECURRING_IDLE_LIMIT = 64;
-
-// The post-reply window measures the owner's silence from the reply that ended
-// the turn; time spent waiting for that reply is not silence.
-export function silenceWakeDeadlines(input: {
-  epochId: string;
-  assistantCompletedAt: string;
-}): {
-  postTurnDueAt: string;
-} {
-  const base = Date.parse(input.assistantCompletedAt);
-  if (!Number.isFinite(base)) {
-    throw new Error("Silence wake source timestamps are invalid.");
-  }
-  return {
-    postTurnDueAt: new Date(
-      base
-        + POST_TURN_MIN_MS
-        + stableOffset(input.epochId, "post_turn_idle", POST_TURN_SPAN_MS),
-    ).toISOString(),
-  };
-}
 
 export function recurringIdleDueAt(input: {
   epochId: string;
@@ -99,7 +73,7 @@ export function recurringIdleDueAt(input: {
   );
 }
 
-// Any wake, quiet or visible, refreshed the cache as much as Claude's last message.
+// Any wake, quiet or visible, counts as activity like Claude's last message.
 export function recurringIdleAnchor(input: {
   lastAssistantCompletedAt: Date;
   receipts: readonly NativeLiveWakeReceipt[];
@@ -129,41 +103,17 @@ export function chooseDueSilenceWakeSlot(
   nowMs: number,
 ): NativeLiveSilenceWakeSlot | null {
   if (!schedule || schedule.longIdleConsumed) return null;
-  const longDue = Date.parse(schedule.longIdleDueAt);
-  const postDue = Date.parse(schedule.postTurnDueAt);
-
-  // A resumed Mac never catches up several opportunities. The latest due slot
-  // owns the silence epoch and every shorter missed opportunity is stale.
-  if (Number.isFinite(longDue) && nowMs >= longDue) {
-    return "long_idle";
-  }
-  if (
-    !schedule.postTurnConsumed
-    && Number.isFinite(postDue)
-    && nowMs >= postDue
-  ) {
-    return "post_turn_idle";
-  }
-  return null;
+  const due = Date.parse(schedule.longIdleDueAt);
+  return Number.isFinite(due) && nowMs >= due ? "long_idle" : null;
 }
 
 export function nextSilenceWakeDeadline(
   schedule: NativeLiveSilenceWakeSchedule | null,
   nowMs: number,
 ): number | null {
-  if (!schedule) return null;
-  if (chooseDueSilenceWakeSlot(schedule, nowMs)) return nowMs;
-
-  const candidates: number[] = [];
-  if (!schedule.longIdleConsumed) {
-    const longDue = Date.parse(schedule.longIdleDueAt);
-    if (Number.isFinite(longDue)) candidates.push(longDue);
-    if (!schedule.postTurnConsumed) {
-      const postDue = Date.parse(schedule.postTurnDueAt);
-      if (Number.isFinite(postDue)) candidates.push(postDue);
-    }
-  }
-  return candidates.length > 0 ? Math.min(...candidates) : null;
+  if (!schedule || schedule.longIdleConsumed) return null;
+  const due = Date.parse(schedule.longIdleDueAt);
+  return Number.isFinite(due) ? Math.max(due, nowMs) : null;
 }
 
 export function formatSilenceWakeMarker(input: {
@@ -201,7 +151,7 @@ export function silenceWakeDeterministicUuid(key: string): string {
 
 function stableOffset(
   epochId: string,
-  slot: NativeLiveSilenceWakeSlot | NativeLiveRecurringIdleSlot,
+  slot: NativeLiveRecurringIdleSlot,
   spanMs: number,
 ): number {
   const digest = createHash("sha256")
@@ -296,16 +246,13 @@ export class NativeLiveSilenceWakeService {
           schedule,
           firedAt.getTime(),
         );
-        const receiptSlot: NativeLiveWakeReceiptSlot | null =
-          input.slot === "long_idle"
-            ? nextRecurringIdleSlot(
-                await this.readReceipts(
-                  transaction as SilenceWakeTransaction,
-                  input.userId,
-                  source.epochId,
-                ),
-              )
-            : input.slot;
+        const receiptSlot = nextRecurringIdleSlot(
+          await this.readReceipts(
+            transaction as SilenceWakeTransaction,
+            input.userId,
+            source.epochId,
+          ),
+        );
         if (dueSlot !== input.slot || !receiptSlot) {
           return {
             outcome: "ignored" as const,
@@ -388,13 +335,13 @@ export class NativeLiveSilenceWakeService {
           if (existing?.status === "prepared") {
             return {
               outcome: "queued" as const,
-              schedule: await this.consumedSchedule(transaction as SilenceWakeTransaction, input.userId, source, schedule, receiptSlot),
+              schedule: await this.scheduleForSource(transaction as SilenceWakeTransaction, input.userId, source),
             };
           }
           return {
             outcome: "ignored" as const,
             reason: "already_consumed" as const,
-            schedule: await this.consumedSchedule(transaction as SilenceWakeTransaction, input.userId, source, schedule, receiptSlot),
+            schedule: await this.scheduleForSource(transaction as SilenceWakeTransaction, input.userId, source),
           };
         }
 
@@ -480,18 +427,10 @@ export class NativeLiveSilenceWakeService {
       userId,
       source.epochId,
     );
-    const consumed = new Set(receipts.map((row) => row.slot));
-    const deadlines = silenceWakeDeadlines({
-      epochId: source.epochId,
-      assistantCompletedAt:
-        source.assistantCompletedAt.toISOString(),
-    });
     const nextIdle = nextRecurringIdleSlot(receipts);
     return {
       epochId: source.epochId,
       conversationId: source.conversationId,
-      ...deadlines,
-      postTurnConsumed: consumed.has("post_turn_idle"),
       longIdleDueAt: recurringIdleDueAt({
         epochId: source.epochId,
         sequence: nextIdle ? Number(nextIdle.slice("idle_".length)) : RECURRING_IDLE_LIMIT,
@@ -502,19 +441,6 @@ export class NativeLiveSilenceWakeService {
       }).toISOString(),
       longIdleConsumed: nextIdle === null,
     };
-  }
-
-  // A recurring receipt moves the next due time, so read it back instead.
-  private async consumedSchedule(
-    executor: SilenceWakeExecutor,
-    userId: string,
-    source: SilenceWakeSource,
-    schedule: NativeLiveSilenceWakeSchedule,
-    slot: NativeLiveWakeReceiptSlot,
-  ): Promise<NativeLiveSilenceWakeSchedule> {
-    return isRecurringIdleSlot(slot)
-      ? this.scheduleForSource(executor, userId, source)
-      : markConsumed(schedule, slot);
   }
 
   private async readReceipts(
@@ -702,7 +628,7 @@ function readDatabaseTimestamp(
   return date;
 }
 
-// mid_idle and concern_1..3 are retired; stored receipts keep their codes resolvable.
+// post_turn_idle, mid_idle and concern_1..3 are retired; stored receipts keep their codes resolvable.
 const RECEIPT_SLOT_CODES: Record<Exclude<NativeLiveWakeReceiptSlot, NativeLiveRecurringIdleSlot>, number> = {
   post_turn_idle: 0x01,
   long_idle: 0x02,
@@ -764,16 +690,4 @@ export function silenceWakeReceiptCandidatesForPreparationId(
     epochId: silenceWakeEpochFromPreparationId(preparationId, slot),
     slot,
   }));
-}
-
-function markConsumed(
-  schedule: NativeLiveSilenceWakeSchedule,
-  slot: NativeLiveWakeReceiptSlot,
-): NativeLiveSilenceWakeSchedule {
-  return {
-    ...schedule,
-    ...(slot === "post_turn_idle"
-      ? { postTurnConsumed: true }
-      : { longIdleConsumed: true }),
-  };
 }

@@ -61,9 +61,9 @@ async function fixture(t:test.TestContext){
     normalized_events:[{type:'text' as const,payload:{text:'synthetic background'}}]};
   const wake=async()=>{
     let now=new Date();const service=new NativeLiveSilenceWakeService(db,()=>now);
-    const schedule=await service.readSchedule({userId:user.id});assert.ok(schedule);now=new Date(schedule.postTurnDueAt);
-    assert.equal((await service.fire({userId:user.id,epochId:schedule.epochId,slot:'post_turn_idle'})).outcome,'queued');
-    const id=silenceWakePreparationId(schedule.epochId,'post_turn_idle');
+    const schedule=await service.readSchedule({userId:user.id});assert.ok(schedule);now=new Date(schedule.longIdleDueAt);
+    assert.equal((await service.fire({userId:user.id,epochId:schedule.epochId,slot:'long_idle'})).outcome,'queued');
+    const id=silenceWakePreparationId(schedule.epochId,'idle_1');
     await db.update(preparations).set({runtimeMode:'resume'}).where(eq(preparations.id,id));await execute(id);
     const w=await port.getPreparation({userId:user.id,prepareId:id});assert.ok(w);
     return w;

@@ -10,12 +10,11 @@ import {
 import { users } from "./users.js";
 
 // long_idle reaches the ledger as idle_N; older receipts carry it directly.
-export type NativeLiveFixedWakeReceiptSlot =
-  | "post_turn_idle"
-  | "long_idle";
+export type NativeLiveFixedWakeReceiptSlot = "long_idle";
 
 // Retired; only stored receipts still carry these.
 export type NativeLiveRetiredWakeReceiptSlot =
+  | "post_turn_idle"
   | "mid_idle"
   | "concern_1"
   | "concern_2"

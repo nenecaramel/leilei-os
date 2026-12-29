@@ -36,7 +36,7 @@ const enabled =
   process.env.RUN_NATIVE_LIVE_TURN_DATABASE_TEST === "1";
 
 test(
-  "silence wake keeps short/long slots independent, erases quiet work, and appends visible proactive assistant directly to the head",
+  "silence wake recurs after quiet wakes, erases quiet work, and appends visible proactive assistant directly to the head",
   { skip: !enabled },
   async (t) => {
     const databaseUrl = process.env.DATABASE_URL;
@@ -146,22 +146,24 @@ test(
     });
     assert.ok(initialSchedule);
     assert.equal(initialSchedule.epochId, sourceUserMessageId);
-    assert.equal(initialSchedule.postTurnConsumed, false);
     assert.equal(initialSchedule.longIdleConsumed, false);
+    const replyDelay = Date.parse(initialSchedule.longIdleDueAt) - now.getTime();
+    assert.ok(replyDelay > 89 * 60_000 && replyDelay <= 120 * 60_000, String(replyDelay));
+    const tooEarly = await silence.fire({ userId: user.id, epochId: initialSchedule.epochId, slot: "long_idle" });
+    assert.equal(tooEarly.outcome, "ignored", "no wake follows a reply right away");
 
-    now = new Date(initialSchedule.postTurnDueAt);
+    now = new Date(initialSchedule.longIdleDueAt);
     const short = await silence.fire({
       userId: user.id,
       epochId: initialSchedule.epochId,
-      slot: "post_turn_idle",
+      slot: "long_idle",
     });
     assert.equal(short.outcome, "queued");
-    assert.equal(short.schedule?.postTurnConsumed, true);
     assert.equal(short.schedule?.longIdleConsumed, false);
 
     const shortPrepareId = silenceWakePreparationId(
       initialSchedule.epochId,
-      "post_turn_idle",
+      "idle_1",
     );
     const shortPreparation = await port.getPreparation({
       userId: user.id,
@@ -178,7 +180,7 @@ test(
     );
     assert.match(
       shortPreparation.prompt,
-      /^\[wake · \+\d+m · no reply\]$/u,
+      /^\[wake · \+\d+h \d+m · no reply\]$/u,
     );
 
     const quiet = await coordinator.finalize(user.id, {
@@ -235,15 +237,13 @@ test(
     const afterQuietSchedule =
       await silence.readSchedule({ userId: user.id });
     assert.ok(afterQuietSchedule);
-    assert.equal(afterQuietSchedule.postTurnConsumed, true);
     assert.equal(afterQuietSchedule.longIdleConsumed, false);
-    assert.equal("midIdleDueAt" in afterQuietSchedule, false, "the retired mid slot is off the wire");
 
-    // The recurring wake rides the long slot on the wire: 30–40 minutes after
-    // the later of the last assistant message and the last wake (the quiet post).
-    const quietPostAt = now.getTime();
-    const firstDelay = Date.parse(afterQuietSchedule.longIdleDueAt) - quietPostAt;
-    assert.ok(firstDelay >= 30 * 60_000 && firstDelay <= 40 * 60_000, String(firstDelay));
+    // The recurring wake rides the long slot on the wire: 90–120 minutes after
+    // the later of the last assistant message and the last wake (the quiet one).
+    const quietAt = now.getTime();
+    const firstDelay = Date.parse(afterQuietSchedule.longIdleDueAt) - quietAt;
+    assert.ok(firstDelay >= 90 * 60_000 && firstDelay <= 120 * 60_000, String(firstDelay));
     now = new Date(afterQuietSchedule.longIdleDueAt);
     const firstIdle = await silence.fire({
       userId: user.id,
@@ -251,14 +251,14 @@ test(
       slot: "long_idle",
     });
     assert.equal(firstIdle.outcome, "queued");
-    const firstIdlePrepareId = silenceWakePreparationId(afterQuietSchedule.epochId, "idle_1");
+    const firstIdlePrepareId = silenceWakePreparationId(afterQuietSchedule.epochId, "idle_2");
     const firstIdlePreparation = await port.getPreparation({
       userId: user.id,
       prepareId: firstIdlePrepareId,
     });
     assert.ok(firstIdlePreparation);
     assert.equal(firstIdlePreparation.operation, "wake");
-    assert.match(firstIdlePreparation.prompt, /^\[wake · \+\d+m · no reply\]$/u);
+    assert.match(firstIdlePreparation.prompt, /^\[wake · \+\d+h \d+m · no reply\]$/u);
     const firstIdleQuiet = await coordinator.finalize(user.id, {
       protocol_version: 4,
       prepare_id: firstIdlePrepareId,
@@ -284,7 +284,7 @@ test(
     assert.ok(afterFirstIdle);
     assert.equal(afterFirstIdle.longIdleConsumed, false, "a quiet wake schedules the next one");
     const secondDelay = Date.parse(afterFirstIdle.longIdleDueAt) - now.getTime();
-    assert.ok(secondDelay >= 30 * 60_000 && secondDelay <= 40 * 60_000, String(secondDelay));
+    assert.ok(secondDelay >= 90 * 60_000 && secondDelay <= 120 * 60_000, String(secondDelay));
 
     now = new Date(afterFirstIdle.longIdleDueAt);
     const long = await silence.fire({
@@ -296,7 +296,7 @@ test(
 
     const longPrepareId = silenceWakePreparationId(
       afterQuietSchedule.epochId,
-      "idle_2",
+      "idle_3",
     );
     const longPreparation = await port.getPreparation({
       userId: user.id,
@@ -380,7 +380,7 @@ test(
       .where(eq(nativeLiveSilenceWakeReceipts.userId, user.id));
     assert.deepEqual(
       receipts.map((row) => row.slot).sort(),
-      ["idle_1", "idle_2", "post_turn_idle"],
+      ["idle_1", "idle_2", "idle_3"],
     );
 
     const nextRequestId = crypto.randomUUID();
@@ -501,18 +501,18 @@ test(
     const schedule =
       await silence.readSchedule({ userId: user.id });
     assert.ok(schedule);
-    now = new Date(schedule.postTurnDueAt);
+    now = new Date(schedule.longIdleDueAt);
 
     const fired = await silence.fire({
       userId: user.id,
       epochId: schedule.epochId,
-      slot: "post_turn_idle",
+      slot: "long_idle",
     });
     assert.equal(fired.outcome, "queued");
 
     const wakePrepareId = silenceWakePreparationId(
       schedule.epochId,
-      "post_turn_idle",
+      "idle_1",
     );
     const wakePreparation = await port.getPreparation({
       userId: user.id,
@@ -741,17 +741,17 @@ test(
     assert.ok(schedule);
     assert.equal(schedule.epochId, sourceUserMessageId);
 
-    now = new Date(schedule.postTurnDueAt);
+    now = new Date(schedule.longIdleDueAt);
     const short = await silence.fire({
       userId: user.id,
       epochId: schedule.epochId,
-      slot: "post_turn_idle",
+      slot: "long_idle",
     });
     assert.equal(short.outcome, "queued");
 
     const shortPrepareId = silenceWakePreparationId(
       schedule.epochId,
-      "post_turn_idle",
+      "idle_1",
     );
     const relay = new NativeLiveBackendRelayService(
       new DrizzleNativeLiveBackendRelayRepository(database.db),
@@ -919,12 +919,12 @@ test(
     const silence = new NativeLiveSilenceWakeService(database.db, () => now);
     const schedule = await silence.readSchedule({ userId: user.id });
     assert.ok(schedule);
-    now = new Date(schedule.postTurnDueAt);
-    const fired = await silence.fire({ userId: user.id, epochId: schedule.epochId, slot: "post_turn_idle" });
+    now = new Date(schedule.longIdleDueAt);
+    const fired = await silence.fire({ userId: user.id, epochId: schedule.epochId, slot: "long_idle" });
     assert.equal(fired.outcome, "queued");
     const wake = await port.getPreparation({
       userId: user.id,
-      prepareId: silenceWakePreparationId(schedule.epochId, "post_turn_idle"),
+      prepareId: silenceWakePreparationId(schedule.epochId, "idle_1"),
     });
     assert.ok(wake);
     assert.equal(wake.operation, "wake");

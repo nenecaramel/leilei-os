@@ -434,11 +434,12 @@ test("internal relay silence wake endpoints use authenticated user scope and rej
   const schedule = {
     epochId: epochId,
     conversationId,
-    postTurnDueAt: "2026-10-04T01:08:00.000Z",
     longIdleDueAt: "2026-10-04T02:40:00.000Z",
-    postTurnConsumed: false,
     longIdleConsumed: false,
   };
+  // An older Mac daemon still requires the retired post-reply fields; consumed
+  // keeps it from ever firing that wake.
+  const wireSchedule = { ...schedule, postTurnDueAt: schedule.longIdleDueAt, postTurnConsumed: true };
   const silenceWakeService = {
     async readSchedule(input: unknown) {
       calls.push({ name: "readSchedule", input });
@@ -448,10 +449,7 @@ test("internal relay silence wake endpoints use authenticated user scope and rej
       calls.push({ name: "fire", input });
       return {
         outcome: "queued" as const,
-        schedule: {
-          ...schedule,
-          postTurnConsumed: true,
-        },
+        schedule,
       };
     },
   };
@@ -482,7 +480,7 @@ test("internal relay silence wake endpoints use authenticated user scope and rej
       assert.equal(read.status, 200);
       assert.deepEqual(
         (await read.json() as { data: unknown }).data,
-        schedule,
+        wireSchedule,
       );
 
       const fired = await fetch(
@@ -492,11 +490,12 @@ test("internal relay silence wake endpoints use authenticated user scope and rej
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             epoch_id: epochId,
-            slot: "post_turn_idle",
+            slot: "long_idle",
           }),
         },
       );
       assert.equal(fired.status, 200);
+      assert.deepEqual((await fired.json() as { data: unknown }).data, { outcome: "queued", schedule: wireSchedule });
       assert.deepEqual(calls, [
         { name: "readSchedule", input: { userId } },
         {
@@ -504,10 +503,17 @@ test("internal relay silence wake endpoints use authenticated user scope and rej
           input: {
             userId,
             epochId: epochId,
-            slot: "post_turn_idle",
+            slot: "long_idle",
           },
         },
       ]);
+
+      const retired = await fetch(`${baseUrl}/internal/native-live-relay/silence-wake/fire`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ epoch_id: epochId, slot: "post_turn_idle" }),
+      });
+      assert.equal(retired.status, 400);
 
       const malformed = await fetch(
         `${baseUrl}/internal/native-live-relay/silence-wake/fire`,

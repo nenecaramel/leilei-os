@@ -65,9 +65,9 @@ async function fixture(t:test.TestContext){
     normalized_events:[{type:'text' as const,payload:{text:'synthetic background'}}]};
   const wake=async()=>{
     let now=new Date();const service=new NativeLiveSilenceWakeService(db,()=>now);
-    const schedule=await service.readSchedule({userId:user.id});assert.ok(schedule);now=new Date(schedule.postTurnDueAt);
-    assert.equal((await service.fire({userId:user.id,epochId:schedule.epochId,slot:'post_turn_idle'})).outcome,'queued');
-    const id=silenceWakePreparationId(schedule.epochId,'post_turn_idle');
+    const schedule=await service.readSchedule({userId:user.id});assert.ok(schedule);now=new Date(schedule.longIdleDueAt);
+    assert.equal((await service.fire({userId:user.id,epochId:schedule.epochId,slot:'long_idle'})).outcome,'queued');
+    const id=silenceWakePreparationId(schedule.epochId,'idle_1');
     await db.update(preparations).set({runtimeMode:'resume'}).where(eq(preparations.id,id));await execute(id);
     const w=await port.getPreparation({userId:user.id,prepareId:id});assert.ok(w);
     return w;
@@ -157,8 +157,8 @@ test(`releasing API owner fences late ${action}`,{skip:!enabled},async t=>{
   assert.equal((await f.relay.submitBackgroundResult({...f.background,result:f.backgroundResult})).outcome,'stale');
  }
  if(action==='Wake'){
-  let now=new Date();const service=new NativeLiveSilenceWakeService(f.db,()=>now),schedule=await service.readSchedule({userId:f.user.id});assert.ok(schedule);now=new Date(schedule.postTurnDueAt);
-  assert.deepEqual(await service.fire({userId:f.user.id,epochId:schedule.epochId,slot:'post_turn_idle'}),{outcome:'ignored',reason:'source_changed',schedule:null});
+  let now=new Date();const service=new NativeLiveSilenceWakeService(f.db,()=>now),schedule=await service.readSchedule({userId:f.user.id});assert.ok(schedule);now=new Date(schedule.longIdleDueAt);
+  assert.deepEqual(await service.fire({userId:f.user.id,epochId:schedule.epochId,slot:'long_idle'}),{outcome:'ignored',reason:'source_changed',schedule:null});
  }
  if(action==='task control')await assert.rejects(createTaskControl(f.db,{userId:f.user.id,prepareId:f.initial.command.prepare_id,controlId:randomUUID(),payload:{action:'list'}}),{code:'TURN_NOT_ACTIVE'});
  if(action==='compact')await assert.rejects(new NativeLiveManualCompactService(f.db,undefined,{isListenerOnline:async()=>true}).create(f.scope),{code:'CONVERSATION_BUSY'});
@@ -230,9 +230,9 @@ test('legacy complete also refuses a queued background receipt',{skip:!enabled},
 
 test('Wake firing during releasing cannot create a BUSY preparation or strand release retries',{skip:!enabled},async t=>{
  const f=await releaseFixture(t),r=await f.begin();let now=new Date();const service=new NativeLiveSilenceWakeService(f.db,()=>now);
- const schedule=await service.readSchedule({userId:f.user.id});assert.ok(schedule);now=new Date(schedule.postTurnDueAt);
+ const schedule=await service.readSchedule({userId:f.user.id});assert.ok(schedule);now=new Date(schedule.longIdleDueAt);
  const before=await f.db.select({id:preparations.id}).from(preparations).where(eq(preparations.conversationId,f.conversation.id));
- assert.deepEqual(await service.fire({userId:f.user.id,epochId:schedule.epochId,slot:'post_turn_idle'}),{outcome:'ignored',reason:'source_changed',schedule:null});
+ assert.deepEqual(await service.fire({userId:f.user.id,epochId:schedule.epochId,slot:'long_idle'}),{outcome:'ignored',reason:'source_changed',schedule:null});
  assert.deepEqual(await f.db.select({id:preparations.id}).from(preparations).where(eq(preparations.conversationId,f.conversation.id)),before);
  assert.equal((await f.begin()).expectedRevision,r.expectedRevision);
  await releaseNativeContinuation(f.db,{...f.full,expectedRevision:r.expectedRevision});
