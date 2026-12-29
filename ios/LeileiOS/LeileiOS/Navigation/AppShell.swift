@@ -34,6 +34,13 @@ struct AppShell: View {
             }
         }
         .modifier(shellEnvironment)
+        .modifier(
+            BookSyncing(
+                api: appModel.api,
+                isActive: appModel.isAuthenticated && scenePhase == .active,
+                isBookPage: selectedPage == .book
+            )
+        )
         .task(id: wallpaperRevision) {
             shellWallpaperImage = IMessageWallpaper.load()
         }

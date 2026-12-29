@@ -34,7 +34,7 @@ struct BookReaderView: View {
                 BookContentsSheet(session: session)
             case .highlight(let highlight):
                 BookHighlightSheet(book: session.book, highlight: highlight) { saved in
-                    try session.saveHighlight(saved)
+                    try session.saveHighlight(saved, editedFrom: highlight)
                 } onDelete: {
                     try session.deleteHighlight(highlight.id)
                 }

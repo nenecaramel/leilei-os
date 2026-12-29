@@ -1,6 +1,7 @@
 export * from "./schema/users.js";
 export * from "./schema/diary.js";
 export * from "./schema/todo.js";
+export * from "./schema/book.js";
 export * from "./schema/mcp-ops.js";
 export * from "./schema/toy.js";
 export * from "./schema/health.js";

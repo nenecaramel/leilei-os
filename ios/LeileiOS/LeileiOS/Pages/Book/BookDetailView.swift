@@ -80,7 +80,7 @@ struct BookDetailView: View {
                 }
             case .highlight(let highlight):
                 BookHighlightSheet(book: library.book(bookID), highlight: highlight) { saved in
-                    try library.update(bookID) { $0.saveHighlight(saved) }
+                    try library.update(bookID) { $0.saveHighlight(saved, editedFrom: highlight) }
                 }
             }
         }

@@ -288,8 +288,8 @@ final class BookReaderSession {
     }
 
     /// The color chosen last is used for the next highlight.
-    func saveHighlight(_ highlight: BookHighlight) throws {
-        try library.update(bookID) { $0.saveHighlight(highlight) }
+    func saveHighlight(_ highlight: BookHighlight, editedFrom original: BookHighlight? = nil) throws {
+        try library.update(bookID) { $0.saveHighlight(highlight, editedFrom: original) }
         if let color = highlight.color { settings.highlightColor = color }
         drawHighlights()
     }

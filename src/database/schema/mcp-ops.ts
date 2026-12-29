@@ -120,6 +120,7 @@ export const mcpWriteIdempotency = pgTable(
         | "create_universe_node"
         | "create_universe_relation"
         | "add_diary_comment"
+        | "add_highlight_note"
       >()
       .notNull(),
     idempotencyKey: varchar("idempotency_key", { length: 128 }).notNull(),
@@ -134,6 +135,7 @@ export const mcpWriteIdempotency = pgTable(
         | "universe_node"
         | "universe_relation"
         | "diary_comment"
+        | "highlight_note"
       >()
       .notNull(),
     resourceId: text("resource_id").notNull(),
@@ -157,7 +159,7 @@ export const mcpWriteIdempotency = pgTable(
     ),
     check(
       "mcp_write_idempotency_tool_allowed",
-      sql`${table.toolName} IN ('write_memory', 'write_diary', 'toy_set', 'toy_stop', 'write_todo_paper', 'append_todo_entry', 'update_todo_entry', 'delete_todo_entry', 'create_universe_node', 'create_universe_relation', 'add_diary_comment')`,
+      sql`${table.toolName} IN ('write_memory', 'write_diary', 'toy_set', 'toy_stop', 'write_todo_paper', 'append_todo_entry', 'update_todo_entry', 'delete_todo_entry', 'create_universe_node', 'create_universe_relation', 'add_diary_comment', 'add_highlight_note')`,
     ),
     check(
       "mcp_write_idempotency_key_format",
@@ -169,7 +171,7 @@ export const mcpWriteIdempotency = pgTable(
     ),
     check(
       "mcp_write_idempotency_resource_type_allowed",
-      sql`${table.resourceType} IN ('mind_state', 'diary_entry', 'toy_command', 'todo_paper', 'todo_entry', 'universe_node', 'universe_relation', 'diary_comment')`,
+      sql`${table.resourceType} IN ('mind_state', 'diary_entry', 'toy_command', 'todo_paper', 'todo_entry', 'universe_node', 'universe_relation', 'diary_comment', 'highlight_note')`,
     ),
   ],
 );

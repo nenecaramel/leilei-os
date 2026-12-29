@@ -3,6 +3,7 @@ import type { WriteMemoryDependencies } from "../tools/write-memory/register.js"
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { DiaryService } from "../../domains/diary/diary-service.js";
 import type { DiaryCommentService } from "../../domains/diary/diary-comment-service.js";
+import type { BookHighlightService } from "../../domains/book/book-highlight-service.js";
 import type { GlobalSearchService } from "../../domains/global-search/global-search-service.js";
 import type { ActiveUserRepository } from "../../domains/require-active-user.js";
 import type { TodoService } from "../../domains/todo/todo-service.js";
@@ -39,6 +40,7 @@ export function createProductionMcpSessionServerFactory(input: {
   memorySubjectId?: string;
   diaryService: DiaryService;
   diaryCommentService?: DiaryCommentService;
+  bookHighlightService?: BookHighlightService;
   toyCommandService: ToyCommandService;
   globalSearchService: GlobalSearchService;
   todoService: TodoService;
@@ -77,6 +79,14 @@ export function createProductionMcpSessionServerFactory(input: {
         ? {
             diaryComments: {
               diaryCommentService: input.diaryCommentService,
+              getAuthenticatedUserId,
+            },
+          }
+        : {}),
+      ...(input.bookHighlightService
+        ? {
+            bookHighlights: {
+              bookHighlightService: input.bookHighlightService,
               getAuthenticatedUserId,
             },
           }

@@ -20,6 +20,7 @@ import { DrizzleDiaryRepository } from "../domains/diary/diary-repository.js";
 import { DiaryService } from "../domains/diary/diary-service.js";
 import { DrizzleDiaryCommentRepository } from "../domains/diary/diary-comment-repository.js";
 import { DiaryCommentService } from "../domains/diary/diary-comment-service.js";
+import { BookHighlightService } from "../domains/book/book-highlight-service.js";
 import { DrizzleToyCommandRepository } from "../domains/toy/toy-command-repository.js";
 import { ToyCommandService } from "../domains/toy/toy-command-service.js";
 import { DrizzleGlobalSearchRepository } from "../domains/global-search/global-search-repository.js";
@@ -261,6 +262,7 @@ export function createProcessRuntime(
   const diaryCommentService = new DiaryCommentService(
     new DrizzleDiaryCommentRepository(db),
   );
+  const bookHighlightService = new BookHighlightService(db);
   const toyCommandService = new ToyCommandService(
     new DrizzleToyCommandRepository(db),
     runtimeEnv.LEILEI_TOY_BRIDGE_USER_ID,
@@ -515,6 +517,7 @@ export function createProcessRuntime(
     memorySubjectId: DEFAULT_NATIVE_LIVE_SUBJECT_ID,
     diaryService,
     diaryCommentService,
+    bookHighlightService,
     toyCommandService,
     globalSearchService,
     todoService,
@@ -533,6 +536,7 @@ export function createProcessRuntime(
         nativeLivePostgresAttachmentObjectStore,
       webDiaryService: diaryService,
       webDiaryCommentService: diaryCommentService,
+      webBookHighlightService: bookHighlightService,
       webSystemService: systemService,
       toyService: toyCommandService,
       webGlobalSearchService: globalSearchService,

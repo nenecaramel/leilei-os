@@ -32,6 +32,7 @@ struct Checks {
         try readerSettings()
         detours()
         pageCounts()
+        try syncing()
         try notes()
         print("Book shelf PASS")
     }
@@ -468,6 +469,92 @@ struct Checks {
         check(!detour.moved() && !detour.moved(), "a look around")
         check(detour.moved(), "reading went on")
         check(detour.progress == 0.32, "remembers the page it returns to")
+    }
+
+    /// Highlights go out whole; notes written elsewhere come in once.
+    static func syncing() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("sync-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = BookLibrary(directory: root)
+        check(library.syncRequest == nil, "nothing before the shelf is read")
+        library.load()
+        check(library.syncRequest == nil, "a new phone does not report an empty shelf")
+
+        var entry = book("地下室手记", .reading, pages: 200)
+        entry.id = UUID(uuidString: "28010000-0000-4000-8000-0000000000B0")!
+        entry.author = "陀思妥耶夫斯基"
+        let hers = BookNote(author: .leilei, text: "说的就是我", createdAt: day("2026-12-28"))
+        let pink = BookHighlight(
+            text: "意识太过丰富这是一种病", createdAt: day("2026-12-28"), notes: [hers], color: .pink,
+            anchor: BookAnchor(locator: "{}", chapter: "第二章", progress: 0.1)
+        )
+        entry.saveHighlight(pink)
+        try library.save(entry, cover: nil)
+        var sample = book("sample", .finished)
+        sample.isSample = true
+        sample.saveHighlight(BookHighlight(text: "not hers"))
+        try library.save(sample, cover: nil)
+
+        let first = library.syncRequest!
+        check(first.highlights.map(\.id) == [pink.id] && first.received.isEmpty, "her highlights only")
+
+        func answer(_ id: UUID, on highlight: UUID, _ text: String) throws -> BookSyncResponse {
+            try BookSyncResponse(json: Data("""
+            {"success":true,"data":{"notes":[{"id":"\(id.uuidString.lowercased())","author":"C","text":"\(text)",\
+            "noted_at":"2026-12-29T05:06:07.089Z","highlight_id":"\(highlight.uuidString.lowercased())"}]}}
+            """.utf8))
+        }
+        let none = try BookSyncResponse(json: Data(#"{"success":true,"data":{"notes":[]}}"#.utf8))
+        let mine = UUID()
+        func notes() -> [BookNote] { library.book(entry.id)!.highlights[0].notes }
+
+        // Arrives while her note is being edited: saving that keeps both.
+        try library.finishSync(first, with: answer(mine, on: pink.id, "有我接着"))
+        check(notes().map(\.text) == ["说的就是我", "有我接着"] && notes()[1].author == .claude, "note arrived")
+        check(abs(notes()[1].createdAt.timeIntervalSince(day("2026-12-29")) + 24_832.911) < 0.001, "with its time")
+        var edited = pink
+        edited.notes[0].text = "就是我"
+        try library.update(entry.id) { $0.saveHighlight(edited, editedFrom: pink) }
+        check(notes().map(\.text) == ["就是我", "有我接着"], "saving an open sheet keeps what arrived")
+
+        // The same answer again, as after a lost connection, adds nothing.
+        try library.finishSync(first, with: answer(mine, on: pink.id, "有我接着"))
+        check(notes().count == 2, "once")
+        let second = library.syncRequest!
+        check(second.received == [mine] && second.highlights[0].notes.count == 2, "reports it")
+        print("SYNC " + String(decoding: try second.json(), as: UTF8.self))
+
+        // Deleted before the report went out: the report survives a restart.
+        try library.update(entry.id) { $0.highlights[0].notes.removeLast() }
+        let reopened = BookLibrary(directory: root)
+        reopened.load()
+        check(reopened.syncRequest?.received == [mine], "still reports it")
+        try reopened.finishSync(first, with: answer(mine, on: pink.id, "有我接着"))
+        check(reopened.book(entry.id)!.highlights[0].notes.count == 1, "a deleted note stays deleted")
+        try reopened.finishSync(reopened.syncRequest!, with: none)
+        check(reopened.syncRequest!.received.isEmpty, "reported once")
+
+        // A note for a highlight that is gone is left alone.
+        try reopened.finishSync(reopened.syncRequest!, with: answer(UUID(), on: UUID(), "lost"))
+        check(reopened.syncRequest!.received.isEmpty, "not received")
+
+        // Deleting the last highlight is still worth telling.
+        try reopened.update(entry.id) { $0.highlights = [] }
+        check(reopened.syncRequest?.highlights.isEmpty == true, "an emptied shelf is reported")
+
+        // An unreadable shelf must not look like an empty one.
+        try Data("junk".utf8).write(to: root.appendingPathComponent("library.json"))
+        let broken = BookLibrary(directory: root)
+        broken.load()
+        check(broken.syncRequest == nil, "unreadable shelf stays silent")
+
+        // Saving a new highlight, or one edited here alone, changes nothing else.
+        var alone = book("alone", .reading)
+        alone.saveHighlight(pink)
+        var without = pink
+        without.notes = []
+        alone.saveHighlight(without, editedFrom: pink)
+        check(alone.highlights[0].notes.isEmpty, "a note deleted in the sheet is deleted")
     }
 
     static func pageCounts() {

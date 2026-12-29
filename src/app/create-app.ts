@@ -41,6 +41,7 @@ import {
 } from "../observability/logger.js";
 import { createMcpLifecycleObserver } from "../observability/runtime-observers.js";
 
+import type { BookApiDependencies } from "../web-api/book-router.js";
 import type { DiaryApiDependencies } from "../web-api/diary-router.js";
 import {
   createToyBridgeRouter,
@@ -116,6 +117,7 @@ export type AppDependencies = {
   verifyWebAccessToken?: AccessTokenVerifier;
   webDiaryService?: DiaryApiDependencies["diaryService"];
   webDiaryCommentService?: DiaryApiDependencies["diaryCommentService"];
+  webBookHighlightService?: BookApiDependencies["bookHighlightService"];
   webSystemService?: SystemApiDependencies["systemService"];
   toyService?: ToyApiDependencies["toyService"];
   webGlobalSearchService?: GlobalSearchApiDependencies["globalSearchService"];
@@ -401,6 +403,7 @@ export function createApp(
     const webDiaryService = dependencies.webDiaryService;
     const webDiaryCommentService =
       dependencies.webDiaryCommentService;
+    const webBookHighlightService = dependencies.webBookHighlightService;
     const webSystemService = dependencies.webSystemService;
     const toyService = dependencies.toyService;
     const webGlobalSearchService = dependencies.webGlobalSearchService;
@@ -456,6 +459,9 @@ export function createApp(
             ? { diaryCommentService: webDiaryCommentService }
             : {}),
         },
+        ...(webBookHighlightService
+          ? { book: { bookHighlightService: webBookHighlightService } }
+          : {}),
         system: { systemService: webSystemService },
         toy: {
           toyService,

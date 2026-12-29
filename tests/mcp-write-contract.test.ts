@@ -253,6 +253,7 @@ test("MCP exposes only the surviving core write surface", async (t) => {
     "add_diary_comment",
     "update_diary_comment",
     "delete_diary_comment",
+    "add_highlight_note",
     "create_universe_node",
     "update_universe_node",
     "create_universe_relation",
@@ -269,6 +270,7 @@ test("MCP exposes only the surviving core write surface", async (t) => {
     .sort();
   assert.deepEqual(writes, [
     "add_diary_comment",
+    "add_highlight_note",
     "add_universe_diary_source",
     "append_todo_entries",
     "append_todo_entry",

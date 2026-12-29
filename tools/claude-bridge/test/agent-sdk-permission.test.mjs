@@ -513,7 +513,7 @@ test("LeileiOS mutations, destructive and unknown tools always enter the permiss
 test("explicit LeileiOS read allowlist contains only registered pure reads", async () => {
   let calls = 0;
   const callback = createAgentSdkPermissionCallback({ permissionHandler: async () => { calls += 1; throw new Error("read should not ask"); } });
-  for (const name of ["get_current_time", "get_health", "global_search", "search_diary", "get_diary", "get_diary_comment", "list_diary_comments", "search_todo", "list_todo_dates", "read_todo_day", "list_universe_galaxies", "list_universe_nodes", "get_universe_node", "get_universe_relations", "get_universe_diary_sources"]) {
+  for (const name of ["get_current_time", "get_health", "global_search", "search_diary", "get_diary", "get_diary_comment", "list_diary_comments", "search_todo", "list_todo_dates", "read_todo_day", "list_universe_galaxies", "list_universe_nodes", "get_universe_node", "get_universe_relations", "get_universe_diary_sources", "list_book_highlights"]) {
     assert.equal(trustedNativeLiveToolPolicy(`mcp__leileios__${name}`), "leileios_read");
     assert.deepEqual(await callback(`mcp__leileios__${name}`, {}, {}), { behavior: "allow" });
   }

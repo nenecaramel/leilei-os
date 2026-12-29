@@ -116,6 +116,7 @@ test("default production public surface stays compact and reports final inventor
 
   const expectedPublicNames = [
     "add_diary_comment",
+    "add_highlight_note",
     "add_universe_diary_source",
     "append_todo_entries",
     "append_todo_entry",
@@ -135,6 +136,7 @@ test("default production public surface stays compact and reports final inventor
     "get_universe_node",
     "get_universe_relations",
     "global_search",
+    "list_book_highlights",
     "list_diary_comments",
     "list_todo_dates",
     "list_universe_galaxies",
@@ -162,7 +164,7 @@ test("default production public surface stays compact and reports final inventor
     expectedPublicNames.sort(),
     "default public inventory must stay exact",
   );
-  assert.equal(tools.length, 40);
+  assert.equal(tools.length, 42);
   assert.deepEqual(
     fullTools.map((tool) => tool.name).sort(),
     expectedPublicNames.filter((name) => name !== "render_note_card"),
