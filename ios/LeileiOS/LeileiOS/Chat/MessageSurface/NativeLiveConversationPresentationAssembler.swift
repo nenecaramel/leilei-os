@@ -245,9 +245,11 @@ struct NativeLiveConversationPresentationAssembler {
         else if runtime == nil { phase = .starting }
         else { phase = activity.activityCount > 0 ? .working : .thinking }
         let body: NativeLiveMessagePresentation
+        let runtimeText = logicalRuntimeText(runtime,terminal:terminal) ?? ""
+        let uploaded = runtime?.uploadedAttachments ?? []
         let canonicalBody = message.map { NativeLiveMessagePresentationProjector.project(.canonical($0),presentationNamespace:id) }
         if let canonicalBody, !canonicalBody.nodes.isEmpty { body = canonicalBody }
-        else if let text = logicalRuntimeText(runtime,terminal:terminal), !text.isEmpty { body = NativeLiveMessagePresentationProjector.project(.streaming(text),presentationNamespace:id) }
+        else if !runtimeText.isEmpty || !uploaded.isEmpty { body = NativeLiveMessagePresentationProjector.project(.streaming(runtimeText,attachments:uploaded),presentationNamespace:id) }
         else if let last { body = last.bodyPresentation }
         else { body = NativeLiveMessagePresentationProjector.project(.streaming(""),presentationNamespace:id) }
         let header = header(phase:phase,duration:duration,count:activity.activityCount)

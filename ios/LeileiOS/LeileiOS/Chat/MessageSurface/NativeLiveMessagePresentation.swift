@@ -92,10 +92,15 @@ struct NativeLiveMessagePresentationSource: Equatable, Sendable {
     }
 
     // Ephemeral text descriptor; the runtime never writes Markdown children to the ledger.
-    static func streaming(_ text: String) -> Self {
+    // Files already uploaded for this reply follow its text, as in the saved message.
+    static func streaming(_ text: String, attachments: [[String: NativeLiveJSONValue]] = []) -> Self {
         .init(messageID: "runtime-streaming", role: "assistant",
               blocks: [.init(id: "runtime-streaming:text", ordinal: 0, kind: "text", rawType: "text",
-                             text: text, payload: nil, createdAt: "")], phase: .runtimeStreaming)
+                             text: text, payload: nil, createdAt: "")]
+                + attachments.enumerated().map { index, payload in
+                    .init(id: "runtime-streaming:attachment:\(index)", ordinal: index + 1, kind: "attachment",
+                          rawType: "send_file", text: nil, payload: payload, createdAt: "")
+                }, phase: .runtimeStreaming)
     }
 
     static func send(messageID: String, text: String, attachments: [NativeLiveAttachmentPresentationInput] = [], inputMode: NativeLiveInputMode = .text) -> Self {

@@ -41,6 +41,8 @@ const sharedPlaintextSources = {
 function assertFrozenPlaintextSources() {
   for (const [file, sha256] of Object.entries(sharedPlaintextSources)) {
     if (file === 'NativeLiveMessageBlocks.swift' || file === 'ChatMarkdown.swift') continue; // theme-only shared presentation changes
+    // Which blocks a message source yields runs as Swift in ios-native-live-message-presentation and -turn-lifecycle.
+    if (file === 'NativeLiveMessagePresentation.swift') continue;
     assert.equal(createHash('sha256').update(readFileSync(media + file)).digest('hex'), sha256, `Shared plaintext dependency changed: ${file}`);
   }
 }

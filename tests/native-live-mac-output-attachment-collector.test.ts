@@ -45,3 +45,17 @@ test("ownership is rechecked after an asynchronous upload before adding any atta
   await assert.rejects(collector.sendFileHandler!({path:"file.wav",displayName:null}),/owner changed/);
   assert.equal(checks,2);assert.deepEqual(await collector.seal(),{outputAttachmentIds:[]});
 });
+
+test("the phone hears about a file as soon as it is uploaded, and a lost notice never costs the file", async () => {
+  const events:unknown[]=[];let calls=0;
+  const collector=createNativeLiveMacOutputAttachmentCollector({workingDirectory:()=>"/owned",
+    onUploaded(event){events.push(event);if(events.length===2)throw new Error("relay is away");},
+    sender:{async sendFile(){return descriptor(++calls);}},
+  });
+  await collector.sendFileHandler!({path:"one.wav",displayName:null});
+  await new Promise(setImmediate);
+  assert.deepEqual(events,[{type:"runtime",payload:{kind:"output_attachment",attachment:{attachment_id:id(1),filename:"out.wav",
+    mime_type:"audio/wav",size_bytes:5,sha256:"0".repeat(64),kind:"file",duration_seconds:2.5}}}],"before the reply is finished");
+  await collector.sendFileHandler!({path:"two.wav",displayName:null});
+  assert.deepEqual((await collector.seal()).outputAttachmentIds,[id(1),id(2)]);
+});

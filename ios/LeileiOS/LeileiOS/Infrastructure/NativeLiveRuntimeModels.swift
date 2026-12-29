@@ -562,6 +562,19 @@ struct NativeLiveRuntimeSurfaceState:
             || hasPendingRuntimeInteraction
     }
 
+    /// Files Claude has already uploaded for the reply that is still being written.
+    var uploadedAttachments: [[String: NativeLiveJSONValue]] {
+        var seen = Set<String>()
+        return events.compactMap { event in
+            guard event.event.type == "runtime",
+                  event.event.payload?["kind"]?.stringValue == "output_attachment",
+                  let attachment = event.event.payload?["attachment"]?.objectValue,
+                  let id = attachment["attachment_id"]?.stringValue,
+                  seen.insert(id).inserted else { return nil }
+            return attachment
+        }
+    }
+
     var streamingText: String {
         let deltas = events.compactMap { event -> String? in
             guard event.event.type == "partial_text" else {

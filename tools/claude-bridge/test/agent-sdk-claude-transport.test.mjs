@@ -2129,10 +2129,21 @@ test("local resume recovers a proven SDK interrupted failed turn without admitti
     {type:"user",uuid:"tool-result",parentUuid:"tool",promptId,message:{content:[{type:"tool_result",tool_use_id:"call",content:"synthetic result"}]}},
     {type:"user",uuid:"interrupted",parentUuid:"tool-result",promptId,message:{content:[{type:"text",text:"[Request interrupted by user for tool use]"}]}},
   ].map(row => ({sessionId,entrypoint:"sdk-ts",...row}));
+  // Claude Code records where it stored the pictures right behind the input.
+  const withPicture = tail => {
+    tail[0].message.content=[{type:"image",source:{type:"base64",media_type:"image/jpeg",data:"AAAA"}},{type:"text",text:"synthetic failed turn"}];
+    tail.splice(2,0,{type:"user",uuid:"picture",parentUuid:"context",isMeta:true,turnCompanion:true,sessionId,entrypoint:"sdk-ts",
+      message:{content:[{type:"text",text:"[Image: source: /synthetic/1.jpg]"}]}});
+    tail[3].parentUuid="picture";
+    return tail;
+  };
   const cases = [
     ["confirmed SDK interruption", tail => tail, [failed], true],
     ["same canonical user re-delivery", tail => tail, [], true, true],
     ["plain SDK interruption marker", tail => {tail.at(-1).message.content="[Request interrupted by user]";return tail;}, [failed], true],
+    ["an interrupted message with a picture", tail => withPicture(tail), [failed], true],
+    ["re-delivery of a message with a picture", tail => withPicture(tail), [], true, true],
+    ["Desktop text posing as a picture record", tail => {withPicture(tail)[2].message.content[0].text="new turn";return tail;}, [failed], false],
     ["no canonical failure evidence", tail => tail, [], false],
     ["blank SDK prompt ID", tail => {for(const entry of tail)if(entry.promptId)entry.promptId=" ";return tail;}, [failed], false],
     ["Desktop closing marker", tail => {tail.at(-1).entrypoint="claude-desktop";return tail;}, [failed], false],
@@ -2270,6 +2281,8 @@ test("local resume recovers only proven SDK authentication failure tails", async
   // reply (see the next test), so only non-text output still conflicts here.
   const cases=[
     ["confirmed failed input",tail=>tail,[failed],true],
+    ["failed input with a picture",tail=>{const input=tail[0];input.message.content=[{type:"image",source:{type:"base64",media_type:"image/jpeg",data:"AAAA"}},...input.message.content];
+      return [input,tail[1],{type:"user",uuid:"picture",parentUuid:"context",isMeta:true,turnCompanion:true,entrypoint:"sdk-ts",sessionId,message:{role:"user",content:[{type:"text",text:"[Image: source: /synthetic/1.jpg]"}]}},{...tail[2],parentUuid:"picture"},...tail.slice(3)];},[failed],true],
     ["two closed confirmed failures",tail=>[...tail,
       {...tail[0],uuid:"second-failed",parentUuid:"auth-error",promptId:"second-prompt"},
       {...tail[2],uuid:"second-error",parentUuid:"second-failed"}],[failed,"second-failed"],true],
@@ -2324,6 +2337,8 @@ test("local resume supersedes a failed input's text-only reply", async t => {
   ].map(row=>({entrypoint:"sdk-ts",sessionId,...row}));
   const cases=[
     ["confirmed failed input with a finished reply",tail=>tail,[failed],true],
+    ["failed input with a picture and a finished reply",tail=>{const input=tail[0];input.message.content=[{type:"image",source:{type:"base64",media_type:"image/jpeg",data:"AAAA"}},...input.message.content];
+      return [input,tail[1],{type:"user",uuid:"picture",parentUuid:"context",isMeta:true,turnCompanion:true,entrypoint:"sdk-ts",sessionId,message:{role:"user",content:[{type:"text",text:"[Image: source: /synthetic/1.jpg]"}]}},{...tail[2],parentUuid:"picture"},...tail.slice(3)];},[failed],true],
     ["no server failure evidence",tail=>tail,[],false],
     ["Desktop reply",tail=>{tail[3].entrypoint="claude-desktop";return tail;},[failed],false],
     ["foreign session",tail=>{tail[3].sessionId="another";return tail;},[failed],false],
@@ -2371,6 +2386,8 @@ test("local resume supersedes a proven SDK refusal tail after tool calls", async
   ].map(row=>({entrypoint:"sdk-ts",sessionId,...row}));
   const cases=[
     ["confirmed failed input refused after tools",tail=>tail,[failed],true],
+    ["refused input with a picture",tail=>{const input=tail[0];input.message.content=[{type:"image",source:{type:"base64",media_type:"image/jpeg",data:"AAAA"}},...input.message.content];
+      return [input,tail[1],{type:"user",uuid:"picture",parentUuid:"context",isMeta:true,turnCompanion:true,entrypoint:"sdk-ts",sessionId,message:{role:"user",content:[{type:"text",text:"[Image: source: /synthetic/1.jpg]"}]}},{...tail[2],parentUuid:"picture"},...tail.slice(3)];},[failed],true],
     ["same canonical user re-delivery",tail=>tail,[],true,true],
     ["no server failure evidence",tail=>tail,[],false],
     ["Desktop refusal record",tail=>{tail.at(-1).entrypoint="claude-desktop";return tail;},[failed],false],
@@ -2405,4 +2422,17 @@ test("local resume supersedes a proven SDK refusal tail after tool calls", async
     if(allowed){const result=await run;assert.equal(result.providerCheckpointId,child);assert.equal(queries,1);}
     else{await assert.rejects(run,error=>error.runtimeCode==="PROVIDER_SESSION_CONFLICT");assert.equal(queries,0);assert.deepEqual(entries,original);}
   });
+});
+
+test("a one-shot turn sends its pictures in front of the text", async () => {
+  let content;
+  const transport = new AgentSdkClaudeTransport({ environment: {}, queryImpl: ({ prompt }) => ({ close() {}, async *[Symbol.asyncIterator]() {
+    content = (await prompt[Symbol.asyncIterator]().next()).value.message.content;
+    yield* successFixture();
+  } }) });
+  await transport.executeTurn("look", { mode: "new", images: [{ mimeType: "image/png", data: "AAAA" }] });
+  assert.deepEqual(content, [
+    { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } },
+    { type: "text", text: "look" },
+  ]);
 });

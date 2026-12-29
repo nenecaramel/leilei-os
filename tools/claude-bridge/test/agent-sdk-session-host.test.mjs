@@ -409,3 +409,16 @@ test('other failed turns stay process failures, even after a background login er
   await f.event({...result(),is_error:true,user_message_uuid:'one'});
   await rejected;
 });
+
+test('pictures of a message go to Claude in front of its text, and only with that message',async t=>{
+  const f=await fixture();t.after(()=>f.host.close());
+  const seen=f.host.submit('look',{id:'pictures',images:[{mimeType:'image/jpeg',data:'AAAA'},{mimeType:'image/png',data:'BBBB'}]});
+  await f.event({...result(),user_message_uuid:'pictures'});await seen;
+  const plain=f.host.submit('next',{id:'plain'});
+  await f.event({...result(),user_message_uuid:'plain'});await plain;
+  assert.deepEqual(f.inputs.map(input=>input.message.content),[[
+    {type:'image',source:{type:'base64',media_type:'image/jpeg',data:'AAAA'}},
+    {type:'image',source:{type:'base64',media_type:'image/png',data:'BBBB'}},
+    {type:'text',text:'look'},
+  ],[{type:'text',text:'next'}]]);
+});

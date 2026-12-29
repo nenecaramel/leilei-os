@@ -1,3 +1,4 @@
+import { userMessageContent } from './user-message-content.mjs';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { normalizeAgentSdkInterruptReceipt } from './agent-sdk-interrupt.mjs';
@@ -138,7 +139,7 @@ class SessionHost {
       outputAttachmentIds: [...receipt.outputAttachmentIds],
       ...(receipt.outputAttachmentMetadata ? { outputAttachmentMetadata: [...receipt.outputAttachmentMetadata] } : {}) };
   }
-  submit(text, { id = randomUUID(), source = 'unclassified', onNormalizedEvent = null, toolImageHandler = null } = {}) {
+  submit(text, { id = randomUUID(), source = 'unclassified', images = [], onNormalizedEvent = null, toolImageHandler = null } = {}) {
     if (this.state === 'closed' || this.state === 'failed') return Promise.reject(new Error('Session host is closed.'));
     if (typeof text !== 'string' || !text.trim() || typeof id !== 'string' || !id.trim()) return Promise.reject(new Error('Nonblank input/id required.'));
     if (id === ZERO_UUID) return Promise.reject(new Error('Zero input id cannot establish correlation.'));
@@ -148,7 +149,7 @@ class SessionHost {
     this.ids.add(id);
     let cancelDelivery;
     const cancelled = new Promise(resolve => { cancelDelivery = resolve; });
-    const completion = new Promise((resolve, reject) => this.pending.push({ text, id, source, resolve, reject,
+    const completion = new Promise((resolve, reject) => this.pending.push({ text, inputImages: images, id, source, resolve, reject,
       cancelled, cancelDelivery, onNormalizedEvent, forwardImages: createToolImageForwarder(toolImageHandler), images: new AbortController(), delivery: Promise.resolve(),
       normalizedEvents: [], rawEvents: [], promptHooks: [text], stampedReply: false, commandIds: new Set([id]), remainingIds: new Set([id]), dispatched: false }));
     this.pump(); return completion;
@@ -171,7 +172,7 @@ class SessionHost {
       turn.dispatched = true;
       this.input.push({ type: 'user', uuid: turn.id, parent_tool_use_id: null, origin: { kind: turn.source },
         ...(!isNativeLoopInput(turn.text, turn.source) ? { client_composed: true } : {}),
-        message: { role: 'user', content: [{ type: 'text', text: turn.text }] } });
+        message: { role: 'user', content: userMessageContent(turn.text, turn.inputImages) } });
     } catch (error) {
       if (this.active !== turn) return;
       this.active = null; this.state = 'idle'; turn.reject(error); void this.pump();

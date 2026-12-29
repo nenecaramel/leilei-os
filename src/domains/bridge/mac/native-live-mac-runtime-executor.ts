@@ -1,3 +1,4 @@
+import type { NativeLiveMacMessageImage } from "./native-live-mac-message-images.js";
 import type {
   NativeLiveClaudeRuntime,
   NativeLiveNormalizedEvent,
@@ -56,6 +57,7 @@ type NativeLiveForegroundRuntime = NativeLiveClaudeRuntime & {
         context: { signal: AbortSignal | null },
       ) => Promise<Record<string, unknown>>;
       trustedReadPaths?: readonly string[];
+      images?: readonly NativeLiveMacMessageImage[];
       toolImageHandler?: (input: { data: string; mimeType: string }, context: { signal: AbortSignal }) => Promise<unknown>;
       sendFileHandler?: (input: {
         path: string;
@@ -98,7 +100,9 @@ import type {
 import type {
   NativeLiveMacAttachmentMaterializer,
 } from "./native-live-mac-attachment-materializer.js";
+import { outputAttachmentEvent } from "./native-live-mac-output-attachment-collector.js";
 import type {
+  NativeLiveMacOutputAttachmentDescriptor,
   NativeLiveMacOutputAttachmentSender,
 } from "./native-live-mac-output-attachment-sender.js";
 import {
@@ -178,7 +182,7 @@ export class NativeLiveMacRuntimeExecutor {
       duration_seconds: number;
     }> = [];
     let pendingOutputAttachments = 0;
-    async function sendOutput<T>(
+    async function sendOutput<T extends NativeLiveMacOutputAttachmentDescriptor>(
       send: () => Promise<T>,
       attachmentId: (result: T) => string,
       limitMessage: string,
@@ -190,6 +194,7 @@ export class NativeLiveMacRuntimeExecutor {
         const result = await send();
         signal?.throwIfAborted();
         outputAttachmentIds.push(attachmentId(result));
+        void Promise.resolve().then(() => options.onNormalizedEvent?.(outputAttachmentEvent(result))).catch(() => {});
         return result;
       } finally {
         pendingOutputAttachments -= 1;
@@ -211,11 +216,16 @@ export class NativeLiveMacRuntimeExecutor {
           { runtimeCode: "ATTACHMENT_UNAVAILABLE" },
         );
       }
+      const images =
+        localAttachments.length > 0
+          ? await this.attachmentMaterializer!.messageImages(localAttachments)
+          : [];
       const runtimePrompt =
         this.attachmentMaterializer
           ? this.attachmentMaterializer.appendPrompt(
               command.prompt,
               localAttachments,
+              images,
             )
           : command.prompt;
 
@@ -255,6 +265,7 @@ export class NativeLiveMacRuntimeExecutor {
                   options.questionHandler,
               }
             : {}),
+          ...(images.length > 0 ? { images } : {}),
           ...(localAttachments.length > 0
             ? {
                 trustedReadPaths:
