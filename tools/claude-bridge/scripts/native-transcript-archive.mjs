@@ -47,7 +47,12 @@ async function desktopWindows(desktopSessionsDirectory) {
         try {
           const index = JSON.parse(await readFile(path.join(folder, name), 'utf8'));
           if (!sessionPattern.test(index.cliSessionId ?? '')) throw fail('ARCHIVE_DESKTOP_INDEX_UNREADABLE');
-          windows.push({ sessionId: index.cliSessionId, checkpoint: sessionPattern.test(index.lastAssistantUuid ?? '') ? index.lastAssistantUuid : null,
+          // After a Rewind or /compact the window moves to a new Session, but its
+          // last answer stays recorded in the one it left until it answers again.
+          // That answer says nothing about the new Session's branch.
+          const answeredElsewhere = (index.lastAssistantCliSessionId ?? index.cliSessionId) !== index.cliSessionId
+            || (Array.isArray(index.cliSessionIdsLeftSinceAnswer) && index.cliSessionIdsLeftSinceAnswer.length > 0);
+          windows.push({ sessionId: index.cliSessionId, checkpoint: !answeredElsewhere && sessionPattern.test(index.lastAssistantUuid ?? '') ? index.lastAssistantUuid : null,
             prior: Array.isArray(index.priorCliSessionIds) ? index.priorCliSessionIds.filter(id => sessionPattern.test(id)) : [] });
         } catch { throw fail('ARCHIVE_DESKTOP_INDEX_UNREADABLE'); }
       }
@@ -89,12 +94,13 @@ export async function runNativeTranscriptArchive({ apply = false, relayUrl, rela
   const isOpen = async id => (await readNativeSessionRelease(peerDirectory, id)).state !== 'not_open_observed';
   const stamp = new Date(now).toISOString().replace(/[:.]/g, '-').toLowerCase();
   const results = [];
+  const companionIds = plan => plan.companionsKept.map(k => k.sessionId);
   for (const projectDirectory of [...folders].sort()) {
     const plan = await planNativeTranscriptArchive({ projectDirectory, now, isOpen, referenced,
       ...windowOptions(windows), historyMode:'continuation' });
     const label = `${path.basename(projectDirectory).replace(/[^a-z0-9-]/gi, '').toLowerCase()}-${stamp}`;
     const applied = apply && plan.archive.length
-      ? await applyNativeTranscriptArchive({ projectDirectory, sessionIds: plan.archive, archiveDirectory, label, expectedDigests:plan.digests,
+      ? await applyNativeTranscriptArchive({ projectDirectory, sessionIds: plan.archive, companionsKept: companionIds(plan), archiveDirectory, label, expectedDigests:plan.digests,
           verifyReferences:async()=>{
             const protectedRecovery=await archiveRecoveryProtectedSessions(recoveryDirectory);
             const refs=new Set([...(await referencedSessions({relayUrl,relayToken,fetchImpl})),...protectedRecovery.sessions]);
@@ -107,7 +113,9 @@ export async function runNativeTranscriptArchive({ apply = false, relayUrl, rela
             const currentWindows=await desktopWindows(desktopSessionsDirectory);
             const current=await planNativeTranscriptArchive({projectDirectory,now:Date.now(),isOpen,referenced:currentReferences,
               ...windowOptions(currentWindows),historyMode:'continuation'});
-            if(plan.archive.some(id=>!current.archive.includes(id)))throw fail('ARCHIVE_PLAN_CHANGED');
+            // A folder that became needed since planning must not leave with its transcript.
+            const staying=companionIds(plan), needed=companionIds(current);
+            if(plan.archive.some(id=>!current.archive.includes(id)||(needed.includes(id)&&!staying.includes(id))))throw fail('ARCHIVE_PLAN_CHANGED');
           } }) : null;
     if(apply){
       await mkdir(path.join(archiveDirectory,'plans'),{recursive:true,mode:0o700});
@@ -117,9 +125,9 @@ export async function runNativeTranscriptArchive({ apply = false, relayUrl, rela
       keepMB: Math.round(plan.bytes.keep / 1048576), archiveMB: Math.round(plan.bytes.archive / 1048576),
       applied: applied ? path.basename(applied.archiveFile) : null,
       protectionCounts:{ ...Object.fromEntries(['window','referenced','recent','open','unreadable'].map(reason=>[reason,plan.keep.filter(k=>k.reasons.includes(reason)).length])), quarantined:plan.keep.filter(k=>recovery.sessions.has(k.sessionId.toLowerCase())).length },
-      nativeFileDependencies:plan.keep.filter(k=>k.reasons.some(r=>r.startsWith('native_files:'))).length,
+      nativeFileDependencies:plan.companionsKept.length+plan.keep.filter(k=>k.reasons.some(r=>r.startsWith('native_files:'))).length,
       unverified:plan.verified.filter(v=>!v.readable).length,
-      keepDetails:plan.keep,archiveDetails:plan.archiveDetails });
+      keepDetails:plan.keep,companionsKept:plan.companionsKept,archiveDetails:plan.archiveDetails });
   }
   return { mode: apply ? 'apply' : 'plan', results };
 }

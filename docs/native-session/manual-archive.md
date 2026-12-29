@@ -11,8 +11,10 @@ archive anything, regardless of an old `AUTO_APPLY` flag.
 - All Sessions returned by the authenticated `referenced-sessions` endpoint.
   This remains conservative: old checkpoints can still support Edit/Retry in
   legacy conversations. No checkpoint is discarded merely because it is old.
-- Companion bundles directly referenced by retained physical chains (for example,
-  a fork's tool output still stored under an older Session's directory).
+- Companion folders directly referenced by retained physical chains (for example,
+  a fork's tool output still stored under an older Session's directory). Only the
+  folder stays, in place; that Session's transcript can be archived unless
+  something else keeps it. A folder left this way is not archived later.
 - Sessions modified within the five-minute grace period, or whose native
   peer is open/unknown. An outstanding background result, including a `blocked`
   quarantine receipt, pins the exact native provider Session and its verified
@@ -28,8 +30,13 @@ archive anything, regardless of an old `AUTO_APPLY` flag.
 
 Transcripts up to 512 MB are hashed and validated like any other. A larger or
 unreadable file is kept, but does not hold back the rest of its project unless
-something still uses it. A Session kept only for its companion bundle is not
-itself continued, so the bundles *it* names are not kept for its sake.
+something still uses it. A Session needed only for its companion folder is not
+itself continued, so the folders *it* names are not kept for its sake.
+
+After a Rewind or `/compact`, Desktop moves a window to a new Session but keeps
+its last answer recorded in the one it left until the window answers again
+(`lastAssistantCliSessionId`, `cliSessionIdsLeftSinceAnswer`). That answer is not
+used to check the new Session's branch; its own chain is still validated.
 
 Only projects containing a Desktop window or a server-referenced local Session
 are considered. This is not a general cleanup of unrelated Claude projects.

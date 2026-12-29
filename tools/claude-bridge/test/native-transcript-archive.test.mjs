@@ -200,7 +200,7 @@ test('a kept native chain still protects another session companion directory it 
   entries.at(-1).message.content=`Full output saved to ${path.join(f.dir,f.C1,'tool-result.txt')}`;
   await write(f.dir,f.W,entries);
   const plan=await planNativeTranscriptArchive({projectDirectory:f.dir,historyMode:'continuation',windows:new Map([[f.W,id(204)]]),referenced:new Set([f.R]),now:NOW});
-  assert.ok(plan.keep.some(k=>k.sessionId===f.C1&&k.reasons.includes(`native_files:${f.W}`)));
+  assert.deepEqual(plan.companionsKept,[{sessionId:f.C1,reasons:[`native_files:${f.W}`]}]);
   assert.equal(plan.archive.includes(f.S),true,'display-only ancestry can still be archived');
  }finally{await rm(f.dir,{recursive:true,force:true});}
 });
@@ -247,7 +247,7 @@ test('a transcript over 64 MB is hashed and read like any other', async () => {
   } finally { await rm(f.dir,{recursive:true,force:true}); }
 });
 
-test('a file dependency is kept whole but does not pull in its own old dependencies', async () => {
+test('a file dependency keeps only its companion folder and does not pull in its own old dependencies', async () => {
   const f = await folder();
   try {
     const point=async(from,to)=>{
@@ -257,7 +257,11 @@ test('a file dependency is kept whole but does not pull in its own old dependenc
     };
     await point(f.W,f.C1);await point(f.C1,f.C2);
     const plan = await planNativeTranscriptArchive({projectDirectory:f.dir,historyMode:'continuation',windows:new Map([[f.W,id(204)]]),referenced:new Set([f.R]),now:NOW});
-    assert.deepEqual(plan.keep.find(k=>k.sessionId===f.C1)?.reasons,[`native_files:${f.W}`]);
-    assert.deepEqual(plan.archive,[f.S,f.C2,f.F].sort());
+    assert.deepEqual(plan.companionsKept,[{sessionId:f.C1,reasons:[`native_files:${f.W}`]}]);
+    assert.deepEqual(plan.archive,[f.S,f.C1,f.C2,f.F].sort());
+    // Needed for more than its files: the whole Session stays.
+    const used = await planNativeTranscriptArchive({projectDirectory:f.dir,historyMode:'continuation',windows:new Map([[f.W,id(204)]]),referenced:new Set([f.R,f.C1]),now:NOW});
+    assert.deepEqual(used.keep.find(k=>k.sessionId===f.C1)?.reasons,['referenced',`native_files:${f.W}`]);
+    assert.deepEqual(used.companionsKept.map(k=>k.sessionId),[f.C2]);
   } finally { await rm(f.dir,{recursive:true,force:true}); }
 });

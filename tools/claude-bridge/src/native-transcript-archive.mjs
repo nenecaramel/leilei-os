@@ -138,8 +138,8 @@ async function planContinuationArchive({ projectDirectory, windows, priorSession
     if(now-info.mtimeMs<recentMs)add(id,'recent');
     if(await isOpen(id))add(id,'open');
   }
-  // Roots are the Sessions something still uses. A file kept only because a
-  // root names its companion bundle, or because it cannot be read, is not one:
+  // Roots are the Sessions something still uses. One needed only for its
+  // companion folder, or kept only because it cannot be read, is not a root:
   // nothing continues it, so its own old dependencies are not needed.
   const roots=[...keep].filter(([,reasons])=>reasons.some(reason=>reason!=='unreadable')).map(([id])=>id);
   const uncertain=[];
@@ -158,7 +158,7 @@ async function planContinuationArchive({ projectDirectory, windows, priorSession
       const tail=carriers.at(-1);if(!tail)throw fail('NO_CHECKPOINT');
       const current=durableCheckpointPrefix(root.entries,tail.uuid);
       // Forked transcripts can still point at an older Session's tool-output
-      // files. Preserve that whole companion bundle; display-only ancestry is
+      // files. Preserve that whole companion folder; display-only ancestry is
       // the dependency we remove, not file references in the native context.
       const execution=JSON.stringify(current.prefix);
       for(const file of files){
@@ -186,9 +186,14 @@ async function planContinuationArchive({ projectDirectory, windows, priorSession
       if(!text || source===id || prior.has(source) || text.includes(source))add(source,`unverified_execution:${id}`);
     }
   }
+  // Nothing continues a Session kept only because a root names files in its
+  // companion folder. That folder stays in place; the transcript can go.
+  const companionsKept=[...keep].filter(([,reasons])=>reasons.every(reason=>reason.startsWith('native_files:')))
+    .map(([sessionId,reasons])=>({sessionId,reasons})).sort((a,b)=>a.sessionId.localeCompare(b.sessionId));
+  for(const {sessionId} of companionsKept)keep.delete(sessionId);
   const archive=files.map(f=>f.name.slice(0,-6)).filter(id=>!keep.has(id));
   const bytes=ids=>ids.reduce((n,id)=>n+sizes.get(id),0);
-  return {projectDirectory,historyMode:'continuation',keep:[...keep].sort(([a],[b])=>a.localeCompare(b)).map(([sessionId,reasons])=>({sessionId,reasons})),archive,
+  return {projectDirectory,historyMode:'continuation',keep:[...keep].sort(([a],[b])=>a.localeCompare(b)).map(([sessionId,reasons])=>({sessionId,reasons})),archive,companionsKept,
     archiveDetails:archive.map(sessionId=>({sessionId,reasons:[historySources.has(sessionId)?'history_only_source':'unreferenced_session']})),
     bytes:{keep:bytes([...keep.keys()]),archive:bytes(archive)},verified,digests};
 }
@@ -220,13 +225,14 @@ async function fileDigests(root, members) {
 const exists = file => access(file).then(() => true, () => false);
 
 /**
- * Archive the planned sessions (and their same-named subfolders), verify every
- * file byte-for-byte from the archive, write a manifest, then remove originals.
+ * Archive the planned sessions (and their same-named subfolders, except those
+ * listed in `companionsKept`, which stay in place), verify every file
+ * byte-for-byte from the archive, write a manifest, then remove originals.
  * Before retirement, changed plans leave originals in place. After an atomic
  * retirement move, failure retains the original in a private recovery directory
  * and restores missing paths without overwriting any concurrently created file.
  */
-export async function applyNativeTranscriptArchive({ projectDirectory, sessionIds, archiveDirectory, label,
+export async function applyNativeTranscriptArchive({ projectDirectory, sessionIds, companionsKept = [], archiveDirectory, label,
   zstd = '/opt/homebrew/bin/zstd', expectedDigests = {}, verifyPlan = async () => {},
   assertStagedFilesClosed = assertNoStagedWriter, verifyReferences = async () => {} }) {
   if (!sessionIds.length) return null;
@@ -234,7 +240,7 @@ export async function applyNativeTranscriptArchive({ projectDirectory, sessionId
   const members = [];
   for (const id of sessionIds) {
     members.push(`${id}.jsonl`);
-    if (await exists(path.join(projectDirectory, id))) members.push(id);
+    if (!companionsKept.includes(id) && await exists(path.join(projectDirectory, id))) members.push(id);
   }
   await verifyPlan();
   const before = await fileDigests(projectDirectory, members);
@@ -268,7 +274,7 @@ export async function applyNativeTranscriptArchive({ projectDirectory, sessionId
   } finally { await rm(verifyDirectory, { recursive: true, force: true }); }
   await verifyPlan();
   if (!isDeepStrictEqual(await fileDigests(projectDirectory, members), before)) throw fail('ARCHIVE_PLAN_CHANGED');
-  const manifest = { createdAt: new Date().toISOString(), projectDirectory, archiveFile, sessionIds,
+  const manifest = { createdAt: new Date().toISOString(), projectDirectory, archiveFile, sessionIds, companionsKept,
     files: Object.entries(before).map(([file, digest]) => ({ file, sha256: digest })),
     restore: `cd '${projectDirectory}' && ${useZstd ? `zstd -dc --long=31 '${archiveFile}' | tar xf - <id>.jsonl <id>` : `tar -xJf '${archiveFile}' <id>.jsonl <id>`}` };
   await writeFile(`${archiveFile}.manifest.json`, JSON.stringify(manifest, null, 2), { mode: 0o600 });
