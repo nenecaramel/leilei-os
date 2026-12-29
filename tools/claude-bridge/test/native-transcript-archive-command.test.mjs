@@ -4,6 +4,7 @@ import { chmod, mkdtemp, mkdir, writeFile, readFile, readdir, rm, utimes } from 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { runNativeTranscriptArchive } from '../scripts/native-transcript-archive.mjs';
 
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -204,5 +205,70 @@ test('an unreadable window keeps the predecessors Desktop records, merged across
   const applied=await runNativeTranscriptArchive({...f,apply:true,relayUrl:'https://relay.invalid',relayToken:'T',fetchImpl});
   assert.deepEqual([applied.results[0].keep,applied.results[0].archive,applied.results[0].unverified],[2,1,1]);
   assert.deepEqual((await readdir(f.project)).sort(),[`${id(1)}.jsonl`,`${id(2)}.jsonl`]);
+ }finally{await rm(f.root,{recursive:true,force:true});}
+});
+
+const noReferences=async()=>new Response(JSON.stringify({success:true,data:{sessionIds:[]}}));
+const desktopIndex=(f,index)=>writeFile(path.join(f.desktopSessionsDirectory,'acct','org',`local_${id(9)}.json`),JSON.stringify({cliSessionId:id(1),...index}));
+
+test('an answer Desktop recorded in a Session the window has left does not hold back its predecessors',async()=>{
+ for(const index of [{lastAssistantUuid:id(999),lastAssistantCliSessionId:id(2)},{lastAssistantUuid:id(999),cliSessionIdsLeftSinceAnswer:[id(2)]}]){
+  const f=await fixture();
+  try{
+   await desktopIndex(f,{...index,priorCliSessionIds:[id(2),id(3)]});
+   const applied=await runNativeTranscriptArchive({...f,apply:true,relayUrl:'https://relay.invalid',relayToken:'T',fetchImpl:noReferences});
+   assert.deepEqual([applied.results[0].keep,applied.results[0].archive,applied.results[0].unverified],[1,2,0]);
+   assert.deepEqual(await readdir(f.project),[`${id(1)}.jsonl`]);
+  }finally{await rm(f.root,{recursive:true,force:true});}
+ }
+});
+
+test('an answer missing from the Session it was recorded in still holds back the predecessors',async()=>{
+ const f=await fixture();
+ try{
+  await desktopIndex(f,{lastAssistantUuid:id(999),lastAssistantCliSessionId:id(1),cliSessionIdsLeftSinceAnswer:[],priorCliSessionIds:[id(2)]});
+  const plan=await runNativeTranscriptArchive({...f,relayUrl:'https://relay.invalid',relayToken:'T',fetchImpl:noReferences});
+  assert.deepEqual([plan.results[0].keep,plan.results[0].archive,plan.results[0].unverified],[2,1,1]);
+ }finally{await rm(f.root,{recursive:true,force:true});}
+});
+
+// Session 1 still names a tool output stored under Session 2.
+async function fileDependency(f){
+ const window=path.join(f.project,`${id(1)}.jsonl`),output=path.join(f.project,id(2),'tool-results','out.txt');
+ await mkdir(path.dirname(output),{recursive:true});await writeFile(output,'OUTPUT');
+ const entries=(await readFile(window,'utf8')).split('\n').map(line=>JSON.parse(line));
+ entries.at(-1).message.content=`Full output saved to ${output}`;
+ await writeFile(window,entries.map(e=>JSON.stringify(e)).join('\n'));await utimes(window,old,old);
+ return output;
+}
+
+test('a Session needed only for its files leaves its folder in place and archives its transcript',async()=>{
+ const f=await fixture();
+ try{
+  const output=await fileDependency(f);
+  await mkdir(path.join(f.project,id(3)));await writeFile(path.join(f.project,id(3),'own.txt'),'x');
+  const transcript=await readFile(path.join(f.project,`${id(2)}.jsonl`),'utf8');
+  const options={...f,relayUrl:'https://relay.invalid',relayToken:'T',fetchImpl:noReferences};
+  const applied=await runNativeTranscriptArchive({...options,apply:true});
+  assert.deepEqual([applied.results[0].keep,applied.results[0].archive,applied.results[0].nativeFileDependencies],[1,2,1]);
+  assert.deepEqual((await readdir(f.project)).sort(),[`${id(1)}.jsonl`,id(2)]);
+  assert.equal(await readFile(output,'utf8'),'OUTPUT');
+  const manifestFile=(await readdir(f.archiveDirectory)).find(name=>name.endsWith('.manifest.json'));
+  const manifest=JSON.parse(await readFile(path.join(f.archiveDirectory,manifestFile),'utf8'));
+  assert.deepEqual(manifest.files.map(m=>m.file).sort(),[`${id(2)}.jsonl`,`${id(3)}.jsonl`,`${id(3)}/own.txt`].sort());
+  assert.deepEqual(manifest.companionsKept,[id(2)]);
+  execFileSync('/bin/bash',['-c',manifest.restore.replaceAll('<id>.jsonl <id>',`${id(2)}.jsonl`)]);
+  assert.equal(await readFile(path.join(f.project,`${id(2)}.jsonl`),'utf8'),transcript);
+ }finally{await rm(f.root,{recursive:true,force:true});}
+});
+
+test('a file dependency that appears during packing prevents removing the folder',async()=>{
+ const f=await fixture();let reads=0,output;
+ await mkdir(path.join(f.project,id(2)));await writeFile(path.join(f.project,id(2),'out.txt'),'OUTPUT');
+ const fetchImpl=async()=>{if(++reads===3)output=await fileDependency(f);return noReferences();};
+ try{
+  await assert.rejects(runNativeTranscriptArchive({...f,apply:true,relayUrl:'https://relay.invalid',relayToken:'T',fetchImpl}),e=>e.code==='ARCHIVE_PLAN_CHANGED');
+  assert.equal(await readFile(output,'utf8'),'OUTPUT');
+  assert.ok((await readdir(f.project)).includes(`${id(2)}.jsonl`));
  }finally{await rm(f.root,{recursive:true,force:true});}
 });
