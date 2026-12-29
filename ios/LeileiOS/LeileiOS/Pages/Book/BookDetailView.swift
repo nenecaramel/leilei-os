@@ -187,7 +187,7 @@ struct BookDetailView: View {
                 .background(LeileiUI.Color.softFill, in: .capsule)
 
                 if book.status == .finished {
-                    FinishDateButton(date: book.finishedAt ?? .now) { date in
+                    FinishDateButton(date: book.finishedAt) { date in
                         perform { try library.update(book.id) { $0.finishedAt = date } }
                     }
                 }
@@ -351,10 +351,13 @@ struct BookDetailView: View {
 /// With Bold Text on, the system's compact date picker first draws a shorter
 /// date on the right and corrects itself only after the page has opened.
 private struct FinishDateButton: View {
-    let date: Date
-    let onChange: (Date) -> Void
+    /// Nil when the day is forgotten.
+    let date: Date?
+    let onChange: (Date?) -> Void
 
     @State private var pickerPresented = false
+    /// Brought back when "No Date" is turned off again.
+    @State private var clearedDate: Date?
 
     var body: some View {
         Button {
@@ -370,14 +373,26 @@ private struct FinishDateButton: View {
         .accessibilityLabel("Finished on")
         .accessibilityValue(formattedDate)
         .popover(isPresented: $pickerPresented) {
-            DatePicker(
-                "Finished on",
-                selection: Binding(get: { date }, set: onChange),
-                in: ...Date.now,
-                displayedComponents: .date
-            )
-            .datePickerStyle(.graphical)
-            .labelsHidden()
+            VStack(spacing: 12) {
+                Toggle("No Date", isOn: Binding(
+                    get: { date == nil },
+                    set: { noDate in
+                        if noDate { clearedDate = date }
+                        onChange(noDate ? nil : clearedDate ?? .now)
+                    }
+                ))
+                // Stays without a date too, or the popover would shrink and jump.
+                DatePicker(
+                    "Finished on",
+                    selection: Binding(get: { date ?? clearedDate ?? .now }, set: { onChange($0) }),
+                    in: ...Date.now,
+                    displayedComponents: .date
+                )
+                .datePickerStyle(.graphical)
+                .labelsHidden()
+                .disabled(date == nil)
+                .opacity(date == nil ? 0.3 : 1)
+            }
             .frame(width: 320)
             .padding()
             .presentationCompactAdaptation(.popover)
@@ -385,6 +400,6 @@ private struct FinishDateButton: View {
     }
 
     private var formattedDate: String {
-        date.formatted(date: .abbreviated, time: .omitted)
+        date?.formatted(date: .abbreviated, time: .omitted) ?? "No Date"
     }
 }

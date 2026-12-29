@@ -54,15 +54,21 @@ struct BookEditorSheet: View {
                         }
                     }
                     if draft.status == .finished {
-                        DatePicker(
-                            "Finished on",
-                            selection: Binding(
-                                get: { draft.finishedAt ?? .now },
-                                set: { draft.finishedAt = $0 }
-                            ),
-                            in: ...Date.now,
-                            displayedComponents: .date
-                        )
+                        Toggle("No Date", isOn: Binding(
+                            get: { draft.finishedAt == nil },
+                            set: { draft.finishedAt = $0 ? nil : original?.finishedAt ?? .now }
+                        ))
+                        if let finishedAt = draft.finishedAt {
+                            DatePicker(
+                                "Finished on",
+                                selection: Binding(
+                                    get: { finishedAt },
+                                    set: { draft.finishedAt = $0 }
+                                ),
+                                in: ...Date.now,
+                                displayedComponents: .date
+                            )
+                        }
                     }
                 }
 
