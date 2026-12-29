@@ -11,8 +11,6 @@ private let nativeLiveLeileiOSToolDisplayNames: [String: String] = [
     "mcp__leileios__list_diary_comments": "List Diary Comments",
     "mcp__leileios__update_diary_comment": "Update Diary Comment",
     "mcp__leileios__delete_diary_comment": "Delete Diary Comment",
-    "mcp__leileios__list_book_highlights": "List Book Highlights",
-    "mcp__leileios__add_highlight_note": "Add Highlight Note",
     "mcp__leileios__toy_set": "Set Toy",
     "mcp__leileios__toy_stop": "Stop Toy",
     "mcp__leileios__global_search": "Global Search",

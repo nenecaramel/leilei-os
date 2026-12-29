@@ -548,7 +548,10 @@
       "paths": [
         "src/mcp/**",
         "src/domains/mcp-write/**",
+        "src/domains/book/**",
+        "src/web-api/book-router.ts",
         "tests/mcp-*.test.ts",
+        "tests/book-highlight-*.test.ts",
         "scripts/mcp-*",
         "src/app/process-runtime.ts"
       ],

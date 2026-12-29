@@ -1,4 +1,4 @@
-import { Router, type Response } from "express";
+import express, { Router, type Response } from "express";
 import { ZodError } from "zod";
 import {
   bookHighlightSyncRequestSchema,
@@ -10,7 +10,7 @@ export type BookApiDependencies = { bookHighlightService: Pick<BookHighlightServ
 
 export function createBookApiRouter({ bookHighlightService }: BookApiDependencies): Router {
   const router = Router();
-  router.put("/highlights", async (request, response) => {
+  router.put("/highlights", express.json({ limit: "8mb" }), async (request, response) => {
     if (!request.webUserId) {
       fail(response, 401, "UNAUTHORIZED", "Web API authentication is required.");
       return;

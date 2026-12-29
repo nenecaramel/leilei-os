@@ -247,6 +247,9 @@ export function createApp(
   const nativeLiveSessionStoreJsonParser =
     express.json({ limit: "32mb" });
   app.use((request, response, next) => {
+    // Parsed by its own route, with a larger limit, once signed in.
+    if (request.path === "/api/v1/books/highlights") return next();
+
     const internalRelayToken =
       config.NATIVE_LIVE_RELAY_AUTH_TOKEN;
     const authenticatedInternal =
