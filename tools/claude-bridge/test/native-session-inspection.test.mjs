@@ -191,6 +191,26 @@ test("Desktop catalog discovers exact sessions without choosing by mtime or emit
   });
 });
 
+test("the catalog reads a session again when a reply is being saved, and gives up on one that never settles", async () => {
+  const { listDesktopNativeSessions } = await import(moduleUrl);
+  await fixture(async ({ root, indexFile }) => {
+    const desktopSessionsDirectory = path.join(root, "indices"), projectsDirectory = path.join(root, "projects");
+    const org = path.join(desktopSessionsDirectory, "account", "org"), project = path.join(projectsDirectory, "project");
+    await mkdir(org, { recursive: true }); await mkdir(project, { recursive: true });
+    await copyFile(indexFile, path.join(org, `local_${D}.json`));
+    const list = async changes => {
+      let probes = 0, waits = 0;
+      const write = () => writeFile(path.join(project, `${A}.jsonl`), [...entries, { type: "cost-state", turn: probes }].map(JSON.stringify).join("\n"));
+      await write();
+      const { sessions: [session] } = await listDesktopNativeSessions({ desktopSessionsDirectory, projectsDirectory, peerDirectory: root, historyMode: "continuation",
+        sleep: async () => { waits++; }, probeProcessStart: async () => { if (probes++ < changes) await write(); return started; } });
+      return { error: session.error, checkpoint: session.providerCheckpointId, waits };
+    };
+    assert.deepEqual(await list(1), { error: undefined, checkpoint: CP, waits: 1 });
+    assert.deepEqual(await list(Infinity), { error: "NATIVE_INSPECTION_CHANGED", checkpoint: undefined, waits: 4 });
+  });
+});
+
 test("Desktop catalog isolates missing native sessions but refuses mismatched local index filenames", async () => {
   const { listDesktopNativeSessions } = await import(moduleUrl);
   await fixture(async ({ root, indexFile }) => {
