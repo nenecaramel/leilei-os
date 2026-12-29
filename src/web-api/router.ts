@@ -5,6 +5,7 @@ import {
   createDiaryApiRouter,
   type DiaryApiDependencies,
 } from "./diary-router.js";
+import { createBookApiRouter, type BookApiDependencies } from "./book-router.js";
 import {
   createToyUserRouter,
   type ToyApiDependencies,
@@ -44,6 +45,7 @@ import {
 
 export type WebApiRouterDependencies = {
   diary: DiaryApiDependencies;
+  book?: BookApiDependencies;
   toy: ToyApiDependencies;
   system: SystemApiDependencies;
   globalSearch?: GlobalSearchApiDependencies;
@@ -95,6 +97,7 @@ export function createWebApiRouter(
     createDiaryApiRouter(dependencies.diary),
   );
 
+  if (dependencies.book) router.use("/books", createBookApiRouter(dependencies.book));
   router.use("/toy", createToyUserRouter(dependencies.toy));
   router.use("/system", createSystemApiRouter(dependencies.system));
   if (dependencies.todo) router.use("/todo", createTodoApiRouter(dependencies.todo));

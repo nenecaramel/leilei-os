@@ -13,6 +13,7 @@ export const MCP_WRITE_TOOL_NAMES = [
   "add_diary_comment",
   "update_diary_comment",
   "delete_diary_comment",
+  "add_highlight_note",
   "create_universe_node",
   "update_universe_node",
   "create_universe_relation",

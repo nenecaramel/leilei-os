@@ -47,6 +47,7 @@ const env = {
   RUN_DROP_UNUSED_TABLES_MIGRATION_TEST: "1",
   RUN_NATIVE_LIVE_EXTERNAL_HISTORY_DATABASE_TEST: "1",
   RUN_CLAUDE_ACCOUNT_USAGE_DATABASE_TEST: "1",
+  RUN_BOOK_HIGHLIGHT_DATABASE_TEST: "1",
 };
 
 const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
@@ -102,4 +103,5 @@ run([
   "tests/retire-product-workspace-schema.integration.test.ts",
   "tests/native-live-external-history.integration.test.ts",
   "tests/claude-account-usage.integration.test.ts",
+  "tests/book-highlight-sync.integration.test.ts",
 ]);

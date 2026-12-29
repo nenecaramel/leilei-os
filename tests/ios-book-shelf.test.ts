@@ -4,10 +4,11 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { bookHighlightSyncRequestSchema } from "../src/domains/book/book-highlight-service.js";
 import { swiftc, swiftUnavailable } from "./helpers/swift-toolchain.js";
 
 const root = "ios/LeileiOS/LeileiOS/Pages/";
-const logic = ["BookModels", "BookShelf", "BookSpine", "BookSpineText", "BookLibrary", "BookSamples", "Reader/BookReaderSettings", "Reader/BookPageCount"]
+const logic = ["BookModels", "BookSync", "BookShelf", "BookSpine", "BookSpineText", "BookLibrary", "BookSamples", "Reader/BookReaderSettings", "Reader/BookPageCount"]
   .map((name) => `${root}Book/${name}.swift`);
 
 test("book sections, row packing, generated spines and on-device storage", { skip: swiftUnavailable, timeout: 180_000 }, (t) => {
@@ -24,6 +25,18 @@ test("book sections, row packing, generated spines and on-device storage", { ski
   const run = spawnSync(join(dir, "check"), [], { encoding: "utf8", timeout: 30_000 });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.match(run.stdout, /Book shelf PASS/);
+
+  // What the phone sends is what the server takes.
+  const sent = bookHighlightSyncRequestSchema.parse(JSON.parse(/^SYNC (.+)$/m.exec(run.stdout)![1]!));
+  assert.equal(sent.received.length, 1);
+  assert.deepEqual(sent.highlights.map(({ id, ...rest }) => ({ ...rest, notes: rest.notes.length })), [{
+    book: { id: "28010000-0000-4000-8000-0000000000b0", title: "地下室手记", author: "陀思妥耶夫斯基" },
+    text: "意识太过丰富这是一种病",
+    place: "第二章 · p. 21",
+    color: "pink",
+    highlighted_at: "2026-12-28T12:00:00.000Z",
+    notes: 2,
+  }]);
 });
 
 test("the Book page reads and writes the one on-device library", () => {

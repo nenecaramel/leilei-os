@@ -27,7 +27,8 @@ export type McpIdempotentToolName =
   | "delete_todo_entry"
   | "create_universe_node"
   | "create_universe_relation"
-  | "add_diary_comment";
+  | "add_diary_comment"
+  | "add_highlight_note";
 
 export type McpIdempotentResourceType =
   | "mind_state"
@@ -37,7 +38,8 @@ export type McpIdempotentResourceType =
   | "todo_entry"
   | "universe_node"
   | "universe_relation"
-  | "diary_comment";
+  | "diary_comment"
+  | "highlight_note";
 
 type Database = ReturnType<typeof createDatabase>["db"];
 export type McpIdempotencyTransaction = Parameters<

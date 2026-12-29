@@ -6,8 +6,8 @@ nonisolated struct BookCoverDraft: Equatable, Sendable {
     let palette: BookPalette
 }
 
-/// The books on this device. Nothing here is uploaded: the shelf is one JSON
-/// file plus cover images and book files in Application Support.
+/// The books on this device: one JSON file plus cover images and book files
+/// in Application Support. Only highlights are synced, see `BookSyncRequest`.
 @MainActor
 @Observable
 final class BookLibrary {
@@ -27,6 +27,7 @@ final class BookLibrary {
 
     private(set) var books: [Book] = []
     private(set) var state: State = .idle
+    private var sync = BookSyncState()
 
     private let directory: URL
 
@@ -62,6 +63,7 @@ final class BookLibrary {
         do {
             let archive = try JSONDecoder().decode(Archive.self, from: Data(contentsOf: fileURL))
             books = archive.books
+            sync = archive.sync ?? BookSyncState()
             state = .ready
         } catch {
             state = .failed
@@ -130,14 +132,45 @@ final class BookLibrary {
         try commit(books.filter { !$0.isSample })
     }
 
+    /// Nil while there is nothing the server should know.
+    var syncRequest: BookSyncRequest? {
+        guard state == .ready else { return nil }
+        let request = BookSyncRequest(books: books, received: sync.received)
+        return request.highlights.isEmpty && !sync.hasSent ? nil : request
+    }
+
+    /// Takes in the notes that came back for a request.
+    func finishSync(_ request: BookSyncRequest, with response: BookSyncResponse) throws {
+        var next = books
+        var nextSync = sync
+        nextSync.hasSent = true
+        for note in response.notes where !sync.received.contains(note.id) {
+            guard let book = next.firstIndex(where: { $0.highlights.contains { $0.id == note.highlightId } }),
+                  var highlight = next[book].highlights.first(where: { $0.id == note.highlightId }),
+                  !highlight.notes.contains(where: { $0.id == note.id })
+            else { continue }
+            highlight.notes.append(
+                BookNote(id: note.id, author: note.author, text: note.text, createdAt: note.notedAt)
+            )
+            next[book].saveHighlight(highlight.tidied)
+            nextSync.received.append(note.id)
+        }
+        // The server knows these now, and no longer offers them.
+        let offered = Set(response.notes.map(\.id))
+        nextSync.received.removeAll { request.received.contains($0) && !offered.contains($0) }
+        if next != books || nextSync != sync { try commit(next, sync: nextSync) }
+    }
+
     /// The file is written first, so a failed write changes nothing on screen.
-    private func commit(_ next: [Book]) throws {
+    private func commit(_ next: [Book], sync nextSync: BookSyncState? = nil) throws {
         guard state == .ready else { throw LibraryError.unavailable }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try JSONEncoder().encode(Archive(books: next)).write(to: fileURL, options: .atomic)
+        let nextSync = nextSync ?? sync
+        try JSONEncoder().encode(Archive(books: next, sync: nextSync)).write(to: fileURL, options: .atomic)
         let kept = Set(next.flatMap(storedFiles))
         let dropped = books.flatMap(storedFiles).filter { !kept.contains($0) }
         books = next
+        sync = nextSync
         dropped.forEach(removeFile)
     }
 
@@ -156,5 +189,7 @@ final class BookLibrary {
     private nonisolated struct Archive: Codable {
         var version = 1
         var books: [Book]
+        /// Missing in shelves saved before highlights were synced.
+        var sync: BookSyncState?
     }
 }

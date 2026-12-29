@@ -19,7 +19,7 @@ test("the owner's keep list survives", () => {
       "create_diary", "update_diary", "get_diary", "search_diary", "add_diary_comment", "list_diary_comments", "get_diary_comment",
       "read_todo_day", "list_todo_dates", "search_todo", "append_todo_entry", "append_todo_entries", "update_todo_entry", "delete_todo_entry",
       "get_universe_node", "list_universe_nodes", "list_universe_galaxies", "get_universe_relations", "get_universe_diary_sources",
-      "get_health", "get_current_time", "global_search",
+      "get_health", "get_current_time", "global_search", "list_book_highlights", "add_highlight_note",
     ]),
     "mcp__leileios_local__send_file", "SendUserFile", "Bash", "Read", "Edit", "Write", "Skill", "ToolSearch",
     "WebSearch", "WebFetch", "CronCreate", "CronDelete", "CronList", "AskUserQuestion",

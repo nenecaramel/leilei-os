@@ -102,6 +102,7 @@ test("growth discovery tools expose one cursor pagination contract", async () =>
     "search_diary",
     "list_todo_dates",
     "search_todo",
+    "list_book_highlights",
   ] as const) {
     const tool = byName.get(name);
     assert.ok(tool, `${name} must stay registered`);
@@ -281,6 +282,7 @@ test("mutation preconditions and idempotency use one model-facing vocabulary", a
     "update_todo_entry",
     "delete_todo_entry",
     "add_diary_comment",
+    "add_highlight_note",
     "create_universe_node",
     "create_universe_relation",
     "toy_set",
@@ -488,6 +490,7 @@ test("core mutation tools expose one model-readable receipt contract", async () 
     "add_diary_comment",
     "update_diary_comment",
     "delete_diary_comment",
+    "add_highlight_note",
     "replace_todo_paper",
     "append_todo_entries",
     "append_todo_entry",

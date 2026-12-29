@@ -26,6 +26,11 @@ import {
   type DiaryCommentToolDependencies,
 } from "../tools/diary-comment/register.js";
 import {
+  BookHighlightAuthenticationError,
+  registerBookHighlightTools,
+  type BookHighlightToolDependencies,
+} from "../tools/book-highlight/register.js";
+import {
   registerToyCommandTools,
   ToyCommandAuthenticationError,
   type ToyCommandToolDependencies,
@@ -154,6 +159,16 @@ const productionDiaryCommentDependencies: DiaryCommentToolDependencies = {
   },
 };
 
+const productionBookHighlightDependencies: BookHighlightToolDependencies = {
+  bookHighlightService: {
+    list: () => missingDatabaseService(),
+    addNote: () => missingDatabaseService(),
+  },
+  getAuthenticatedUserId: () => {
+    throw new BookHighlightAuthenticationError();
+  },
+};
+
 const productionToyCommandDependencies: ToyCommandToolDependencies = {
   toyCommandService: {
     createIdempotently: (userId, input, idempotencyKey) => missingDatabaseService(),
@@ -251,6 +266,7 @@ export type McpServerDependencies = {
   searchDiary?: SearchDiaryToolDependencies;
   getDiary?: GetDiaryToolDependencies;
   diaryComments?: DiaryCommentToolDependencies;
+  bookHighlights?: BookHighlightToolDependencies;
   toyCommand?: ToyCommandToolDependencies;
   globalSearch?: GlobalSearchToolDependencies;
   todoTools?: TodoToolsDependencies;
@@ -346,6 +362,7 @@ export function createMcpServer(
       },
     },
   );
+  registerBookHighlightTools(server, dependencies.bookHighlights ?? productionBookHighlightDependencies);
   registerToyCommandTools(
     server,
     dependencies.toyCommand ?? {

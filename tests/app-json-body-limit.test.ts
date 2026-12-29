@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { AddressInfo } from "node:net";
 
@@ -40,6 +41,9 @@ async function withApp(callback: (baseUrl: string, calls: string[]) => Promise<v
       webExportService: {} as never,
       webImportService: {} as never,
       webUniverseService: {} as never,
+      webBookHighlightService: {
+        async sync(_user, request) { calls.push(String(request.highlights.length)); return { notes: [] }; },
+      },
 
     });
     const server = await new Promise<import("node:http").Server>((resolve) => {
@@ -67,6 +71,27 @@ test("the app JSON parser accepts a 100k CJK Diary body", async () => {
     });
     assert.equal(response.status, 201);
     assert.deepEqual(calls, [content]);
+  });
+});
+
+test("a signed-in phone can sync more than 1mb of book highlights, and nobody else can", async () => {
+  await withApp(async (baseUrl, calls) => {
+    const put = (count: number, headers: Record<string, string>) => fetch(`${baseUrl}/api/v1/books/highlights`, {
+      method: "PUT",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({
+        received: [],
+        highlights: Array.from({ length: count }, () => ({
+          id: randomUUID(), book: { id: USER_ID, title: "书", author: "" }, text: "蕾".repeat(1_000),
+          color: "yellow", highlighted_at: "2026-12-29T00:00:00.000Z", notes: [],
+        })),
+      }),
+    });
+    const signedIn = { authorization: "Bearer test-token" };
+    assert.equal((await put(600, signedIn)).status, 200);
+    assert.equal((await put(600, {})).status, 401);
+    assert.equal((await put(3_000, signedIn)).status, 413);
+    assert.deepEqual(calls, ["600"]);
   });
 });
 

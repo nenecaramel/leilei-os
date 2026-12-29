@@ -164,9 +164,17 @@ nonisolated struct Book: Codable, Identifiable, Equatable, Sendable {
         return "“\(highlight.text)”\n— \(source)" + notes.joined()
     }
 
-    mutating func saveHighlight(_ highlight: BookHighlight) {
+    /// Pass the highlight as it was when editing began, so that notes which
+    /// arrived in the meantime are not taken for deleted ones.
+    mutating func saveHighlight(_ highlight: BookHighlight, editedFrom original: BookHighlight? = nil) {
         if let index = highlights.firstIndex(where: { $0.id == highlight.id }) {
-            highlights[index] = highlight
+            var saved = highlight
+            if let original {
+                let known = Set((original.notes + highlight.notes).map(\.id))
+                saved.notes += highlights[index].notes.filter { !known.contains($0.id) }
+                saved = saved.tidied
+            }
+            highlights[index] = saved
         } else {
             highlights.append(highlight)
         }
