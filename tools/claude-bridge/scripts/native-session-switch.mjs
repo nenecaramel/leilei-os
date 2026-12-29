@@ -1,8 +1,10 @@
 import { attachDesktopNativeContinuation, handoffNativeContinuationToDesktop } from '../src/native-session-continuation.mjs';
+import { closeDesktopWindow, lockForPhone, unlockForDesktop } from '../src/native-session-phone-lock.mjs';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { inspectDesktopNativeSession, listDesktopNativeSessions, resolveDesktopNativeSelection } from '../src/native-session-inspection.mjs';
 import { nativeSwitchErrorCodes } from '../src/native-session-switch-codes.mjs';
+import { launchDesktopNativeSession } from '../src/native-session-switch-restore.mjs';
 import { preflightNativeSessionSwitch } from '../src/native-session-switch-preflight.mjs';
 
 // Restore is explicit/authenticated. Only --desktop invokes the official
@@ -30,7 +32,15 @@ if (!valid || (['--desktop', '--desktop-manual'].includes(args[0]) && !flags.has
   const historyMode = 'continuation';
   const discovery = { historyMode, desktopSessionsDirectory: path.resolve(flags.get('--desktop-dir') ?? path.join(homedir(), 'Library', 'Application Support', 'Claude', 'claude-code-sessions')),
     projectsDirectory: path.join(configDirectory, 'projects'), peerDirectory: path.join(configDirectory, 'sessions') };
+  const sessionId = flags.get('--session-id');
+  const toPhone = args[0] === '--restore' && sessionId !== undefined;
+  const toDesktop = ['--desktop', '--desktop-manual'].includes(args[0]);
+  let locked = false;
   try {
+    // Before the transcript is read: ending the window writes its last records.
+    // A window left open would also miss what the other side adds.
+    if (toPhone) locked = await lockForPhone(sessionId);
+    if (toPhone || toDesktop) await closeDesktopWindow(discovery.peerDirectory, sessionId);
     if (args[0] === '--list') {
       console.log(JSON.stringify(await listDesktopNativeSessions(discovery), null, 2));
     } else {
@@ -46,18 +56,20 @@ if (!valid || (['--desktop', '--desktop-manual'].includes(args[0]) && !flags.has
         expectedCheckpointId: selection.providerCheckpointId,
         expectedRevision: selection.nativeRevision,
       };
-      const desktop = ['--desktop', '--desktop-manual'].includes(args[0]);
-      const write = desktop ? handoffNativeContinuationToDesktop : attachDesktopNativeContinuation;
+      const write = toDesktop ? handoffNativeContinuationToDesktop : attachDesktopNativeContinuation;
       const result = args[0] === '--check' ? await preflightNativeSessionSwitch(pinned) : await write({
         input: pinned, conversationId: flags.get('--conversation-id') ?? selection.providerSessionId,
         relayUrl: process.env.LEILEI_NATIVE_LIVE_RELAY_URL,
         relayToken: process.env.LEILEI_NATIVE_LIVE_RELAY_TOKEN,
         // A local-only session has no window to open by hand: Desktop must create one.
-        ...(manual ? { launchImpl: async () => {} } : {}),
+        // Released by now, so Desktop may write again even if its window fails to open.
+        ...(toDesktop ? { launchImpl: async released => { await unlockForDesktop(sessionId); if (!manual) await launchDesktopNativeSession(released); } } : {}),
       });
       console.log(JSON.stringify(manual ? { ...result, desktopLaunchRequested: false } : result, null, 2));
     }
   } catch (error) {
+    // Keep the lock whenever the phone may have the session now.
+    if (locked && error?.mayBeOnPhone !== true) await unlockForDesktop(sessionId).catch(() => {});
     console.error(nativeSwitchErrorCodes(error).join('\n'));
     process.exitCode = 1;
   }

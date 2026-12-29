@@ -10,6 +10,7 @@ import { readNativeSession } from "./native-session-catalog.mjs";
 import { resolveDesktopSession, resolveLocalNativeSession } from "./desktop-session-index.mjs";
 import { projectNativeHistory, nativeDisplayChain } from "./native-session-history.mjs";
 import { readNativeSessionActivity } from "./native-session-activity.mjs";
+import { isDesktopWindowNote } from "./desktop-window-note.mjs";
 
 const fail = code => Object.assign(new Error(code), { code });
 const historyErrors = new Set(["COMPACT_SOURCE_HISTORY_REQUIRED", "NATIVE_HISTORY_GAP", "INVALID_NATIVE_PARENT", "CONFLICTING_NATIVE_UUID", "NATIVE_SOURCE_SCAN_LIMIT"]);
@@ -198,7 +199,7 @@ function nativeExecutionContinuation(snapshot, desktopCheckpointId) {
     for (const ancestor of prefix) logical.add(ancestor);
   }
   const chain = carriers.filter(e => ancestry.has(e.uuid));
-  const last = chain.findLast(e => !e.isMeta && !e.isCompactSummary && ["user", "assistant"].includes(e.type));
+  const last = chain.findLast(e => !e.isMeta && !e.isCompactSummary && !isDesktopWindowNote(e) && ["user", "assistant"].includes(e.type));
   if (last?.type !== "assistant" || last.message?.stop_reason === "tool_use" ||
     (Array.isArray(last.message?.content) && last.message.content.at(-1)?.type === "tool_use")) throw fail("NATIVE_TURN_UNFINISHED");
   // Only native end-of-turn records may follow a completed reply: the Stop
@@ -206,7 +207,7 @@ function nativeExecutionContinuation(snapshot, desktopCheckpointId) {
   // (e.g. compacted) prompt. An arbitrary tool, attachment or compaction tail
   // is not equivalent to the completed checkpoint.
   const trailing = chain.slice(chain.findLastIndex(e => e.uuid === last.uuid) + 1);
-  if (!trailing.every(endOfTurnRecord)) throw fail("NATIVE_TURN_UNFINISHED");
+  if (!trailing.every(e => endOfTurnRecord(e) || isDesktopWindowNote(e))) throw fail("NATIVE_TURN_UNFINISHED");
   return { checkpointId: last.uuid, checkpointIds: [...new Set([...ancestry, ...logical])], completedTurnCheckpointIds: [last.uuid, ...trailing.map(e => e.uuid)] };
 }
 

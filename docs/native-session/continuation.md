@@ -29,8 +29,18 @@ refresh the owner's daemon as part of preparing this change.
 
 Use the existing `leileios-switch.command leileios` / `desktop` selection
 workflow. The picker and fixed wrapper now pass `--history-mode continuation`.
-Wait for generation to finish; quit Desktop (⌘Q) before switching to LeileiOS.
-The other client must remain closed while this Session is in use.
+Wait for generation to finish. Desktop can stay open once the phone lock is
+installed (`node scripts/install-phone-lock.mjs`, undo with `remove`); without
+it, quit Desktop (⌘Q) before switching to LeileiOS.
+
+Switching to LeileiOS marks the Session in `~/.leileios/phone-sessions` and ends
+the idle Claude process behind its Desktop window; other windows keep running. A
+busy window is refused with `NATIVE_DESKTOP_WINDOW_BUSY`. While marked, the hook
+refuses prompts, scheduled wakes and `/compact` for that Session from anything but LeileiOS and
+ends the process that asked, because a Claude process never sees records another
+one appends and would continue past them. Switching to Desktop removes the mark.
+The mark stays when the server's answer to an attach was lost: run either
+direction again.
 
 The low-level switch CLI, the picker and the preflight accept only this mode;
 `--history-mode` stays as an optional flag. Only the read-only diagnostics

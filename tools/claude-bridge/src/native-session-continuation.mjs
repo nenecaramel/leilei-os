@@ -7,6 +7,8 @@ import { requestNativeSessionDrain, requestNativeSessionResume } from './native-
 import { pinDrainedNativeSource, settleDrainedNativeSource } from './native-session-drain-settle.mjs';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const hash = /^[a-f0-9]{64}$/;
+// The server may have attached the session although its answer never arrived.
+const unanswered = new Set(['NATIVE_RESTORE_UNAVAILABLE', 'NATIVE_RESTORE_TIMEOUT', 'NATIVE_RESTORE_INVALID_RESPONSE']);
 const fail = code => Object.assign(new Error(code), { code });
 
 export const attachDesktopNativeContinuation = options => switchContinuation(options, 'leileios');
@@ -18,7 +20,7 @@ async function switchContinuation({ input, conversationId, relayUrl, relayToken,
   if (!uuid.test(conversationId ?? '')) throw fail('INVALID_NATIVE_RESTORE_ENDPOINT');
   input = { ...input, historyMode: 'continuation', followNativeContinuation: true };
   const request = nativeHistoryRequest({ relayUrl, relayToken, fetchImpl, sleep, retryDelaysMs });
-  let state, begin;
+  let state, begin, mayBeOnPhone = false;
   const readState = async sessionId => {
     const value = await request('continuation-state', { conversationId, sessionId });
     if (!value || !(value.expectedHeadMessageId === null || uuid.test(value.expectedHeadMessageId ?? '')) ||
@@ -71,7 +73,8 @@ async function switchContinuation({ input, conversationId, relayUrl, relayToken,
       expectedHeadMessageId: state.expectedHeadMessageId, expectedRevision: begin?.expectedRevision ?? state.expectedRevision,
       checkpointIds: evidence.checkpointIds, completedTurnCheckpointIds: evidence.completedTurnCheckpointIds,
       ...(recoveredFailedTurnId ? {recoveredFailedTurnId} : {}),
-    });
+    }).catch(error => { mayBeOnPhone = unanswered.has(error?.code); throw error; });
+    mayBeOnPhone = true;
     if (!result || !['attached', 'already_current'].includes(result.outcome) || result.owner !== owner || result.inserted !== 0 ||
       result.conversationId !== conversationId || result.headMessageId !== state.expectedHeadMessageId ||
       result.providerSessionId !== selection.providerSessionId || result.providerCheckpointId !== selection.providerCheckpointId) throw fail('NATIVE_RESTORE_INVALID_RESPONSE');
@@ -84,6 +87,7 @@ async function switchContinuation({ input, conversationId, relayUrl, relayToken,
     return { ...result, executionAuthorized: false, ...(recoveredFailedTurnId ? {nativeProgressRecovered:true} : {}), ...(drain ? { drain } : {}), ...(resumed ? { daemonResumed: true } : {}),
       ...(owner === 'desktop' ? { desktopLaunchRequested: true, desktopSessionVerified: false } : {}) };
   } catch (error) {
+    if (owner === 'leileios' && mayBeOnPhone) error.mayBeOnPhone = true;
     if (begin) {
       const cleanupErrors = [];
       try {

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { phoneLockInstalled } from '../tools/claude-bridge/src/native-session-phone-lock.mjs';
 
 const script = fileURLToPath(new URL('../tools/claude-bridge/scripts/native-session-switch.mjs', import.meta.url));
 const archiveScript = fileURLToPath(new URL('../tools/claude-bridge/scripts/native-transcript-archive.mjs', import.meta.url));
@@ -36,17 +37,19 @@ export function afterSwitchArchive({ execute = execFileSync, env, autoApply = ex
 const modes = { list: '--list', desktop: '--desktop-manual', leileios: '--restore' };
 
 // Desktop can restart a window's session to run a scheduled wake after the switch,
-// appending to the session LeileiOS now continues. Only a quit Desktop cannot.
+// appending to the session LeileiOS now continues. The phone lock hook refuses
+// that; without the hook installed only a quit Desktop cannot.
 export function desktopAppRunning({ execute = execFileSync } = {}) {
   try { return /\d/.test(execute('/usr/bin/pgrep', ['-x', 'Claude'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 })); }
   catch (error) { if (error?.status === 1) return false; throw new Error('DESKTOP_STATE_UNKNOWN'); }
 }
+export const desktopCanInterfere = ({ running = desktopAppRunning, locked = phoneLockInstalled } = {}) => !locked() && running();
 // Hang guard only: every relay request inside the child has its own bound.
 export const NATIVE_SWITCH_CHILD_TIMEOUT_MS = 15 * 60_000;
 
 // Only the existing authenticated switch performs writes. This local wrapper
 // obtains credentials in memory; it does not start a daemon or model query.
-export function runLocalSwitch(args, { execute = execFileSync, environment = process.env, print = value => process.stdout.write(value), conversationId, desktopRunning = desktopAppRunning } = {}) {
+export function runLocalSwitch(args, { execute = execFileSync, environment = process.env, print = value => process.stdout.write(value), conversationId, desktopRunning = desktopCanInterfere } = {}) {
   const [mode, id] = args;
   if (!Object.hasOwn(modes, mode) || (mode === 'list' ? args.length !== 1 : args.length !== 2 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))) {
     throw new Error('Usage: native-session-local.mjs list | desktop SESSION_ID | leileios SESSION_ID');
