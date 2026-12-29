@@ -140,6 +140,8 @@ struct ContextOverviewSheet: View {
             case .completed:
                 await appModel
                     .refreshActiveNativeLiveRuntimeMetadata()
+                // Shows the line with the new summary in the chat.
+                await appModel.refreshNativeLiveCurrentPath(force: true)
             case .failed:
                 compactError =
                     request.failureCode

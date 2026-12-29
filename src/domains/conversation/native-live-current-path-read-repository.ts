@@ -2,6 +2,7 @@ import { readableContentData, storedContentKind } from './native-live-content-co
 import {
   and,
   asc,
+  desc,
   eq,
   inArray,
   sql,
@@ -11,9 +12,11 @@ import {
   conversationContentBlocks,
   conversationMessages,
   conversations,
+  nativeLiveManualCompactions,
 } from "../../database/schema.js";
 import type {
   NativeLiveMessage,
+  NativeLiveMessageCompaction,
   NativeLiveFailedTurnEvidence,
 } from "./native-live-conversation-types.js";
 import {
@@ -383,6 +386,8 @@ implements NativeLiveCurrentPathReader {
       blocksByMessage.set(row.messageId, blocks);
     }
 
+    const compactions = await this.readCompactions(input, messageIds);
+
     const messages = boundedPathRows.map((pathRow) => {
       const row = messagesById.get(pathRow.id);
       if (!row) {
@@ -407,6 +412,7 @@ implements NativeLiveCurrentPathReader {
           row.completedAt?.toISOString() ?? null,
         blocks: blocksByMessage.get(row.id) ?? [],
         activity: row.role === "assistant" ? activity : null,
+        compaction: compactions.get(row.id) ?? null,
       };
     });
 
@@ -424,7 +430,49 @@ implements NativeLiveCurrentPathReader {
     };
   }
 
+  private async readCompactions(
+    input: { userId: string; conversationId: string },
+    messageIds: string[],
+  ): Promise<Map<string, NativeLiveMessageCompaction>> {
+    const rows = await this.db
+      .selectDistinctOn([nativeLiveManualCompactions.sourceMessageId], {
+        messageId: nativeLiveManualCompactions.sourceMessageId,
+        summary: sql<string>`${nativeLiveManualCompactions.result}->>'summary'`,
+        completedAt: nativeLiveManualCompactions.completedAt,
+      })
+      .from(nativeLiveManualCompactions)
+      .where(
+        and(
+          eq(nativeLiveManualCompactions.userId, input.userId),
+          eq(nativeLiveManualCompactions.conversationId, input.conversationId),
+          eq(nativeLiveManualCompactions.status, "completed"),
+          inArray(nativeLiveManualCompactions.sourceMessageId, messageIds),
+          sql`btrim(${nativeLiveManualCompactions.result}->>'summary') <> ''`,
+        ),
+      )
+      .orderBy(
+        nativeLiveManualCompactions.sourceMessageId,
+        desc(nativeLiveManualCompactions.completedAt),
+      );
+    return new Map(rows.flatMap((row) => {
+      const summary = readableCompactionSummary(row.summary);
+      return summary && row.completedAt
+        ? [[row.messageId, {
+            summary,
+            compactedAt: row.completedAt.toISOString(),
+          }] as const]
+        : [];
+    }));
+  }
+}
 
+/** Claude saves its summary as written: notes first, the text in <summary>. */
+export function readableCompactionSummary(saved: string): string {
+  const text = saved.replace(/^\s*<analysis>[\s\S]*?<\/analysis>/u, "").trim();
+  return text
+    .replace(/^<summary>/u, "")
+    .replace(/<\/summary>$/u, "")
+    .trim();
 }
 
 export function normalizeCurrentPathLimit(

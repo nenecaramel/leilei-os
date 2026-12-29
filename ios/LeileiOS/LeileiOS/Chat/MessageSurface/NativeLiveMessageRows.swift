@@ -15,6 +15,8 @@ struct NativeLiveMessageRow: View {
     var body: some View {
         if row.isHistoryDivider {
             NativeLiveHistoryForkDivider()
+        } else if let compaction = row.compaction {
+            NativeLiveCompactionDivider(compaction: compaction)
         } else if let history = row.historyMessage {
             NativeLiveHistorySnapshotRow(message:history,timeZone:row.historyTimeZone ?? "UTC")
         } else if let turn = row.assistant {

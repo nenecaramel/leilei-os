@@ -825,11 +825,15 @@ function nativeLiveCurrentPathActivityRevision(
       events: Array<{ sequence: number }>;
       interactions: Array<{ updatedAt: string }>;
     } | null;
+    compaction?: { compactedAt: string } | null;
   }>,
 ): string | null {
   const parts = messages.flatMap((message) => {
+    const compacted = message.compaction
+      ? [`${message.id}:compacted:${message.compaction.compactedAt}`]
+      : [];
     const activity = message.activity;
-    if (!activity) return [];
+    if (!activity) return compacted;
 
     const latestEventSequence =
       activity.events.at(-1)?.sequence ?? 0;
@@ -852,6 +856,7 @@ function nativeLiveCurrentPathActivityRevision(
         latestInteractionUpdatedAt,
         String(activity.durationMs ?? "-"),
       ].join(":"),
+      ...compacted,
     ];
   });
 

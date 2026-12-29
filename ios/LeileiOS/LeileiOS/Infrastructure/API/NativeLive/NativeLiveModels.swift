@@ -147,6 +147,11 @@ struct NativeLiveMessageActivitySnapshot:
     }
 }
 
+struct NativeLiveMessageCompaction: Decodable, Sendable, Equatable {
+    let summary: String
+    let compactedAt: String
+}
+
 struct NativeLiveCurrentPathMessage: Decodable, Sendable, Equatable, Identifiable {
     let id: String
     let conversationId: String
@@ -157,6 +162,8 @@ struct NativeLiveCurrentPathMessage: Decodable, Sendable, Equatable, Identifiabl
     let completedAt: String?
     let blocks: [NativeLiveCurrentPathBlock]
     let activity: NativeLiveMessageActivitySnapshot?
+    /// The latest compaction saved right after this message.
+    var compaction: NativeLiveMessageCompaction? = nil
 
     init(
         id: String,
