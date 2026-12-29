@@ -715,6 +715,7 @@ test("native live current-path ETag changes when activity changes under the same
   let durationMs: number | undefined;
   let interactionUpdatedAt =
     "2026-09-26T08:00:00.750Z";
+  let compaction: { summary: string; compactedAt: string } | null = null;
 
   const reader = {
     async readCurrentPath() {
@@ -737,6 +738,7 @@ test("native live current-path ETag changes when activity changes under the same
           createdAt: "2026-09-26T08:00:00.000Z",
           completedAt: "2026-09-26T08:00:01.000Z",
           blocks: [],
+          compaction,
           activity: {
             durationMs,
             prepareId:
@@ -824,6 +826,14 @@ test("native live current-path ETag changes when activity changes under the same
         },
       });
       assert.equal(unchanged.status, 304);
+
+      compaction = { summary: "text", compactedAt: "2026-09-26T08:01:00.000Z" };
+      const compacted = await fetch(url, {
+        headers: { "If-None-Match": durationEtag },
+      });
+      assert.equal(compacted.status, 200, "a compaction under the same head is new content");
+      const compactedBody = await compacted.json() as { data: { messages: Array<{ compaction: unknown }> } };
+      assert.deepEqual(compactedBody.data.messages[0]?.compaction, compaction);
     },
     true,
     reader,

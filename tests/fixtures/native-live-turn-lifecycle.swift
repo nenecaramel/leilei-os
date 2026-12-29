@@ -499,4 +499,24 @@ for fixture in fixtures {
         expect(completed.last?.assistant?.copyText == "Partial answer" && completed.last?.assistant?.phase == .completed,"canonical arrival owns exactly one final body")
     }
 }
+do {
+    // The saved summary is a line of its own, right after its message.
+    func project(_ value: NativeLiveCurrentPathSnapshot,_ pending: NativeLivePendingOperation? = nil) -> [NativeLiveConversationRowPresentation] {
+        var model = NativeLiveConversationPresentationAssembler()
+        return model.project(snapshot:value,pendingOperation:pending,runtimeSurface:nil,backgroundRuntimeSurfaces:[:],identities:.init(),now:now)
+    }
+    var answer = message("a1","assistant",parent:"u1",text:"Answer")
+    let plain = [message("u1","user",text:"Hi"),answer,message("u2","user",parent:"a1",text:"More")]
+    let before = project(snapshot(plain))
+    answer.compaction = .init(summary:"What we said",compactedAt:start)
+    let path = snapshot([plain[0],answer,plain[2]])
+    let after = project(path)
+    expect(after.count == before.count + 1 && after[2].compaction?.summary == "What we said","the line follows the compacted message")
+    expect(after.filter { $0.compaction == nil } == before,"the line changes no other row")
+    expect(Set(after.map(\.id)).count == after.count,"the line has its own identity")
+    let sent = project(path,.init(kind:.send(text:"New"),baselineSyncToken:nil))
+    expect(sent.count == after.count + 2 && sent[2].compaction != nil && sent.last?.assistant != nil,"a new message goes below the line")
+    let retry = project(path,.init(kind:.retry(targetUserMessageID:"u1"),baselineSyncToken:nil))
+    expect(!retry.contains { $0.compaction != nil },"replacing the compacted answer removes its line")
+}
 print("Turn lifecycle PASS: \(checks) real Swift frame assertions")

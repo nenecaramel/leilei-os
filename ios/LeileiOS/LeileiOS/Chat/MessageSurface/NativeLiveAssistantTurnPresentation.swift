@@ -36,6 +36,7 @@ struct NativeLiveConversationRowPresentation: Identifiable, Equatable {
     var historyMessage: NativeLiveConversationHistoryMessage? = nil
     var historyTimeZone: String? = nil
     var isHistoryDivider = false
+    var compaction: NativeLiveMessageCompaction? = nil
 }
 
 extension NativeLiveTurnActivityProjection {

@@ -11,6 +11,8 @@ import { DrizzleNativeLiveConversationRepository } from "../src/domains/conversa
 import { bindNativeLiveInput } from "../src/domains/bridge/relay/native-live-input-binding.js";
 import { DrizzleNativeLiveBackendRelayRepository } from "../src/domains/bridge/relay/native-live-backend-relay.js";
 
+import { DrizzleNativeLiveCurrentPathReader } from "../src/domains/conversation/native-live-current-path-read-repository.js";
+
 const enabled = process.env.RUN_NATIVE_LIVE_RELAY_DATABASE_TEST === "1";
 
 async function fixture(t: test.TestContext) {
@@ -54,8 +56,8 @@ async function fixture(t: test.TestContext) {
   const head = await answer(await send(null), base);
   const compact = new NativeLiveManualCompactService(db);
   const scope = { userId, conversationId: conversation.id };
-  const finish = (reservationId: string, checkpoint: string) => compact.complete({ userId, listenerInstanceId, reservationId,
-    outcome: { status: "success", result: { providerSessionId: session, providerCheckpointId: checkpoint, contextUsage: null, boundary: null, summary: "synthetic" } } });
+  const finish = (reservationId: string, checkpoint: string, summary = "synthetic") => compact.complete({ userId, listenerInstanceId, reservationId,
+    outcome: { status: "success", result: { providerSessionId: session, providerCheckpointId: checkpoint, contextUsage: null, boundary: null, summary } } });
   const resumePoint = async (id: string) => (await db.select().from(preparations).where(eq(preparations.id, id)))[0]!.parentProviderCheckpointId;
   const admission = async (command: Awaited<ReturnType<typeof send>>, phase: "queued" | "started") => bindNativeLiveInput(db, { userId, listenerInstanceId,
     reservationId: command.prepare_id, requestId: command.request_id, conversationId: conversation.id, runtimeMode: command.runtime_mode,
@@ -139,4 +141,28 @@ test("compacting right after a switch from Desktop starts at Desktop's last turn
   assert.equal(await f.resumePoint(queued.prepare_id), compacted);
   await f.db.update(preparations).set({ dispatchStatus: "rejected" }).where(eq(preparations.id, queued.prepare_id));
   assert.equal(await f.resumePoint((await f.send(f.head)).prepare_id), compacted, "later sends resume there too");
+});
+
+test("a summary stays on the message it followed, and the newest one wins", { skip: !enabled }, async t => {
+  const f = await fixture(t);
+  const reader = new DrizzleNativeLiveCurrentPathReader(f.db);
+  const summaries = async () => (await reader.readCurrentPath({ ...f.scope, limit: 100 }))!.messages
+    .flatMap(message => message.compaction ? [[message.id, message.compaction.summary]] : []);
+  const compactWith = async (summary: string) => {
+    const request = await f.compact.create(f.scope);
+    await f.compact.reserveNext(f);
+    assert.deepEqual((await summaries()).map(([, text]) => text).includes(summary), false, "nothing is shown before it is saved");
+    assert.equal(await f.finish(request.id, randomUUID(), summary), "completed");
+  };
+  assert.deepEqual(await summaries(), []);
+  await compactWith("<summary>\nfirst\n</summary>");
+  await compactWith("<analysis>notes</analysis>\n<summary>\nsecond\n</summary>");
+  assert.deepEqual(await summaries(), [[f.head, "second"]]);
+
+  const next = await f.answer(await f.send(f.head), randomUUID());
+  assert.deepEqual(await summaries(), [[f.head, "second"]], "a later reply does not move it");
+  await compactWith("  ");
+  assert.deepEqual(await summaries(), [[f.head, "second"]], "a blank summary shows no line");
+  await compactWith("third");
+  assert.deepEqual(await summaries(), [[f.head, "second"], [next, "third"]]);
 });

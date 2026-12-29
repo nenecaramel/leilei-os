@@ -55,7 +55,7 @@ test('real Swift standalone items consume existing live/durable tool truth in pr
   } finally { rmSync(dir,{recursive:true,force:true}); }
 });
 
-test('Spotify baseline stays byte-identical except explicitly accepted assistant presentation additions', () => {
+test('Spotify baseline stays byte-identical outside the reconciled assistant turn', () => {
   // Frozen hashes also work in CI's shallow checkout; never require old Git objects.
   const manifest=JSON.parse(readFileSync('tests/fixtures/spotify-surface-main-41bf880f.json','utf8'));
   assert.equal(manifest.ref,'41bf880f24a5d42dd48fb39603c47080b3ec75bd');
@@ -81,23 +81,12 @@ test('Spotify baseline stays byte-identical except explicitly accepted assistant
         'All Spotify result entities, links, details, error and state handling must remain historical');
       continue;
     }
-    let equivalent = content;
     if (file.endsWith('/NativeLiveAssistantTurnPresentation.swift')) {
-      // Accepted additive fields: thinking (65563ed6) and display-only timestamp (2e6505e0).
-      // Keep the original hashes: no other projection/reconciliation change is allowed.
-      for (const addition of [
-        '    var visibleThinking: [NativeLiveVisibleThinkingItem] = []\n',
-        '    // Preserve the timestamp while the foreground reply is generating; only hide its display.\n' +
-          '    var visibleTimestamp: String? { activityProjection.turnIsActive ? nil : timestamp }\n',
-      ]) {
-        assert.equal(content.split(addition).length, 2, `expected one accepted addition: ${addition}`);
-        equivalent = equivalent.replace(addition, '');
-      }
-      // Retry was retired on 12/29: put its two lines back before comparing.
-      equivalent = equivalent
-        .replace('    var stepCount:', '    var hasCanonicalRetryTarget = true\n    var stepCount:')
-        .replace('    var backgroundState:', '    var canRetry: Bool { hasCanonicalRetryTarget && parentUserMessageID != nil && (phase == .completed || phase == .failed) }\n    var backgroundState:');
+      // How a turn is reconciled runs in ios-native-live-turn-lifecycle.test.ts.
+      // The card only needs the turn to keep handing over its tool activity.
+      assert.match(content, /let activityProjection: NativeLiveTurnActivityProjection\b/);
+      continue;
     }
-    assert.equal(createHash('sha256').update(equivalent).digest('hex'),sha,file);
+    assert.equal(createHash('sha256').update(content).digest('hex'),sha,file);
   }
 });

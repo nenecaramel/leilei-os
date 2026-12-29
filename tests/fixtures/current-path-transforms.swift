@@ -15,6 +15,13 @@ import Foundation
         let refreshed = snapshot([message("b", parent: "a", text: "updated"), c], token: "new", truncated: false, cursor: nil, failure: failure)
         let merged = NativeLiveCurrentPathTransforms.mergeNativeLiveRefresh(existing: old, refreshed: refreshed)
         precondition(merged == snapshot([a] + refreshed.messages, token: "new", failure: failure))
+        // The refresh after a compaction brings the summary to a message already on screen.
+        let json = #"{"id":"c","conversationId":"conversation","parentMessageId":"b","role":"assistant","status":"completed","createdAt":"date","completedAt":null,"blocks":[],"activity":null,"compaction":{"summary":"text","compactedAt":"date"}}"#
+        let compacted = try! JSONDecoder().decode(NativeLiveCurrentPathMessage.self, from: Data(json.utf8))
+        precondition(compacted.compaction == .init(summary: "text", compactedAt: "date"))
+        precondition(NativeLiveCurrentPathTransforms.mergeNativeLiveRefresh(existing: old, refreshed: snapshot([b, compacted])).messages.last?.compaction?.summary == "text")
+        let older = try! JSONDecoder().decode(NativeLiveCurrentPathMessage.self, from: Data(json.replacingOccurrences(of: #","compaction":{"summary":"text","compactedAt":"date"}"#, with: "").utf8))
+        precondition(older.compaction == nil)
         // Parent anchor retains history even when first refreshed message has a new ID.
         let branch = snapshot([message("new", parent: "b")], token: "branch")
         precondition(NativeLiveCurrentPathTransforms.mergeNativeLiveRefresh(existing: old, refreshed: branch).messages == [a, b] + branch.messages)

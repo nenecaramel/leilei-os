@@ -64,6 +64,13 @@ export type NativeLiveMessage = {
   completedAt: string | null;
   blocks: NativeLiveContentBlock[];
   activity?: NativeLiveMessageActivity | null;
+  /** The latest compaction saved right after this message. */
+  compaction?: NativeLiveMessageCompaction | null;
+};
+
+export type NativeLiveMessageCompaction = {
+  summary: string;
+  compactedAt: string;
 };
 
 export type NativeLiveConversationSummary = {

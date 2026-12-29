@@ -112,6 +112,7 @@ struct NativeLiveConversationPresentationAssembler {
             messages.filter { $0.role == "user" }.map(\.id)
         )
         var consumedPrepare = Set<String>()
+        var compactions: [String:NativeLiveMessageCompaction] = [:]
         for message in messages {
             if message.role == "user" {
                 var source = NativeLiveMessagePresentationSource.canonical(message)
@@ -123,6 +124,7 @@ struct NativeLiveConversationPresentationAssembler {
                 }
                 let presentation = NativeLiveMessagePresentationProjector.project(source,presentationNamespace:stable)
                 rows.append(.init(id:stable,user:presentation,userBacking:message,assistant:nil))
+                compactions[stable] = message.compaction
             } else {
                 let inferredPrepare = unattributedPrepareID(message)
                 let prepare = message.activity?.prepareId ?? inferredPrepare
@@ -136,6 +138,7 @@ struct NativeLiveConversationPresentationAssembler {
                 canonicalIDs[message.id] = stable
                 let turn = makeTurn(id:stable,message:message,runtime:surface,background:foreground != nil ? background : nil,pending:nil,identities:identities,canonicalUserMessageIDs:canonicalUserMessageIDs,now:now,inferredPrepareID:inferredPrepare)
                 rows.append(.init(id:stable,user:nil,userBacking:nil,assistant:turn))
+                compactions[stable] = message.compaction
                 if let prepare { consumedPrepare.insert(prepare) }
             }
         }
@@ -170,7 +173,14 @@ struct NativeLiveConversationPresentationAssembler {
             visibleAssistantIDsByUser = visibleAssistantIDsByUser.filter { live.contains($0.value) }
             canonicalIDs = canonicalIDs.filter { live.contains($0.value) }
         }
-        return rows
+        guard !compactions.isEmpty else { return rows }
+        // Placed last, so a line only ever follows the message it belongs to.
+        return rows.flatMap { row in
+            guard let compaction = compactions[row.id] else { return [row] }
+            var line = NativeLiveConversationRowPresentation(id:"compaction:\(row.id)",user:nil,userBacking:nil,assistant:nil)
+            line.compaction = compaction
+            return [row,line]
+        }
     }
 
     private mutating func makeTurn(id: String,message: NativeLiveCurrentPathMessage?,runtime: NativeLiveRuntimeSurfaceState?,
