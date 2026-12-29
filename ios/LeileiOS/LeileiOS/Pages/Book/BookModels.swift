@@ -112,7 +112,8 @@ nonisolated struct Book: Codable, Identifiable, Equatable, Sendable {
     var pageCount: Int?
     var status: BookStatus = .want
     /// Kept when the status moves away from finished, so an accidental tap
-    /// does not lose the date. Only finished books show it.
+    /// does not lose the date. Only finished books show it; nil on one of
+    /// those means the day is forgotten.
     var finishedAt: Date?
     var addedAt = Date.now
     var review = ""
@@ -191,10 +192,11 @@ nonisolated struct Book: Codable, Identifiable, Equatable, Sendable {
     }
 
     mutating func setStatus(_ next: BookStatus, now: Date = .now) {
-        status = next
-        if next == .finished, finishedAt == nil {
+        // Not when it is finished already: that one has no date on purpose.
+        if next == .finished, status != .finished, finishedAt == nil {
             finishedAt = now
         }
+        status = next
     }
 }
 

@@ -62,6 +62,10 @@ struct Checks {
         var first = book("first", .reading)
         first.setStatus(.finished, now: day("2026-05-05"))
         check(first.finishedAt == day("2026-05-05"), "stamps finish date")
+        // Choosing Finished again must not date a book whose day is forgotten.
+        first.finishedAt = nil
+        first.setStatus(.finished, now: day("2026-05-05"))
+        check(first.finishedAt == nil, "stays undated")
     }
 
     static func packing() {
