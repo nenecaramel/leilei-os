@@ -519,7 +519,7 @@ test("quiet silence wake is discarded without canonical assistant finalization",
     wakeContext: {
       version: 1,
       epoch_id: userMessageId,
-      slot: "post_turn_idle",
+      slot: "long_idle",
       source_user_message_id: userMessageId,
       source_head_message_id: headId,
     },
@@ -571,7 +571,7 @@ test("empty successful silence wake is also discarded without creating an assist
     wakeContext: {
       version: 1,
       epoch_id: userMessageId,
-      slot: "post_turn_idle",
+      slot: "long_idle",
       source_user_message_id: userMessageId,
       source_head_message_id: headId,
     },
@@ -657,7 +657,7 @@ test("visible silence wake finalizes as a normal assistant continuation with no 
     wakeContext: {
       version: 1,
       epoch_id: userMessageId,
-      slot: "post_turn_idle",
+      slot: "long_idle",
       source_user_message_id: userMessageId,
       source_head_message_id: headId,
     },

@@ -59,11 +59,8 @@ export function parseSilenceWakeSchedule(
   if (
     typeof record.epochId !== "string"
     || typeof record.conversationId !== "string"
-    || typeof record.postTurnDueAt !== "string"
     || typeof record.longIdleDueAt !== "string"
-    || typeof record.postTurnConsumed !== "boolean"
     || typeof record.longIdleConsumed !== "boolean"
-    || !Number.isFinite(Date.parse(record.postTurnDueAt))
     || !Number.isFinite(Date.parse(record.longIdleDueAt))
   ) {
     throw new Error(
@@ -73,9 +70,7 @@ export function parseSilenceWakeSchedule(
   return {
     epochId: record.epochId,
     conversationId: record.conversationId,
-    postTurnDueAt: record.postTurnDueAt,
     longIdleDueAt: record.longIdleDueAt,
-    postTurnConsumed: record.postTurnConsumed,
     longIdleConsumed: record.longIdleConsumed,
   };
 }

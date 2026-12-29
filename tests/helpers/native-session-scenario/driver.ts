@@ -329,7 +329,8 @@ export class Scenario {
         case 'wake': {
           let now=new Date();const wake=new NativeLiveSilenceWakeService(this.db,()=>now);
           const schedule=await wake.readSchedule({userId:this.userId});if(!schedule){outcome='ignored:no_source';record.fire={outcome:'ignored',reason:'no_source'};break;}
-          now=new Date(schedule.postTurnDueAt);input={userId:this.userId,epochId:schedule.epochId,slot:'post_turn_idle'};
+          // A repeated wake asks just before the next one is due and must be refused.
+          now=new Date(Date.parse(schedule.longIdleDueAt)-(this.consumedWakeEpochs.has(schedule.epochId)?1:0));input={userId:this.userId,epochId:schedule.epochId,slot:'long_idle'};
           const fired=await wake.fire(input as Parameters<NativeLiveSilenceWakeService['fire']>[0]);
           record.fire=fired;
           if(this.model.owner==='releasing'){
@@ -340,7 +341,7 @@ export class Scenario {
           }
           if(fired.outcome!=='queued'){outcome=`ignored:${fired.reason}`;break;}
           this.consumedWakeEpochs.add(schedule.epochId);
-          const id=silenceWakePreparationId(schedule.epochId,'post_turn_idle');
+          const id=silenceWakePreparationId(schedule.epochId,'idle_1');
           // Persistent Wake takes the existing test seam: exact resume mode.
           await this.db.update(preparations).set({runtimeMode:'resume'}).where(eq(preparations.id,id));
           const p=await this.port.getPreparation({userId:this.userId,prepareId:id});assert.ok(p);

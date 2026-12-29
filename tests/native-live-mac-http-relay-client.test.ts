@@ -495,9 +495,7 @@ test("Mac HTTP relay client reads and fires silence wake without sending user id
   const schedule = {
     epochId,
     conversationId,
-    postTurnDueAt: "2026-10-04T01:08:00.000Z",
     longIdleDueAt: "2026-10-04T02:40:00.000Z",
-    postTurnConsumed: false,
     longIdleConsumed: false,
   };
   const responses = [
@@ -508,7 +506,7 @@ test("Mac HTTP relay client reads and fires silence wake without sending user id
         outcome: "queued",
         schedule: {
           ...schedule,
-          postTurnConsumed: true,
+          longIdleDueAt: "2026-10-04T04:20:00.000Z",
         },
       },
     },
@@ -535,13 +533,13 @@ test("Mac HTTP relay client reads and fires silence wake without sending user id
   assert.deepEqual(
     await client.fireSilenceWake({
       epochId,
-      slot: "post_turn_idle",
+      slot: "long_idle",
     }),
     {
       outcome: "queued",
       schedule: {
         ...schedule,
-        postTurnConsumed: true,
+        longIdleDueAt: "2026-10-04T04:20:00.000Z",
       },
     },
   );
@@ -556,7 +554,7 @@ test("Mac HTTP relay client reads and fires silence wake without sending user id
         "https://relay.example/internal/native-live-relay/silence-wake/fire",
       body: {
         epoch_id: epochId,
-        slot: "post_turn_idle",
+        slot: "long_idle",
       },
     },
   ]);
@@ -564,17 +562,15 @@ test("Mac HTTP relay client reads and fires silence wake without sending user id
   assert.equal(JSON.stringify(calls).includes("userId"), false);
 });
 
-test("Mac HTTP relay client drops the retired concern deadline an older server sends", async () => {
+test("Mac HTTP relay client drops the retired post-reply and concern deadlines a server sends", async () => {
   const schedule = {
     epochId: userMessageId,
     conversationId,
-    postTurnDueAt: "2026-10-04T01:08:00.000Z",
     longIdleDueAt: "2026-10-04T02:40:00.000Z",
-    postTurnConsumed: true,
     longIdleConsumed: true,
   };
   const fakeFetch: typeof fetch = async () => new Response(
-    JSON.stringify({ success: true, data: { ...schedule, concernDueAt: "2026-10-04T05:00:00.000Z" } }),
+    JSON.stringify({ success: true, data: { ...schedule, postTurnDueAt: "2026-10-04T01:08:00.000Z", postTurnConsumed: true, concernDueAt: "2026-10-04T05:00:00.000Z" } }),
     { status: 200, headers: { "content-type": "application/json" } },
   );
   const client = new NativeLiveMacHttpRelayClient("https://relay.example", "secret-token", fakeFetch);
@@ -1294,7 +1290,7 @@ test("Mac HTTP relay client parses silence wake ignore reason", async () => {
   assert.deepEqual(
     await client.fireSilenceWake({
       epochId: userMessageId,
-      slot: "post_turn_idle",
+      slot: "long_idle",
     }),
     {
       outcome: "ignored",

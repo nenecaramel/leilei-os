@@ -4,6 +4,7 @@ import type {
 } from "express";
 import {
   isSilenceWakeSlot,
+  type NativeLiveSilenceWakeSchedule,
   type NativeLiveSilenceWakeSlot,
 } from "../../domains/bridge/turn/native-live-silence-wake.js";
 import type {
@@ -27,7 +28,7 @@ export function readSilenceWakeScheduleHandler(
         });
       response.json({
         success: true,
-        data: schedule,
+        data: scheduleForWire(schedule),
       });
     } catch (error) {
       logSilenceWakeFailure("schedule", error);
@@ -73,7 +74,7 @@ export function fireSilenceWakeHandler(
       });
       response.json({
         success: true,
-        data: result,
+        data: { ...result, schedule: scheduleForWire(result.schedule) },
       });
     } catch (error) {
       logSilenceWakeFailure("fire", error);
@@ -86,6 +87,16 @@ export function fireSilenceWakeHandler(
         },
       });
     }
+  };
+}
+
+// A Mac daemon started before the post-reply wake was retired still requires its
+// two fields. Reported as consumed, that daemon never fires it.
+function scheduleForWire(schedule: NativeLiveSilenceWakeSchedule | null) {
+  return schedule && {
+    ...schedule,
+    postTurnDueAt: schedule.longIdleDueAt,
+    postTurnConsumed: true,
   };
 }
 

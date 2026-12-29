@@ -29,17 +29,17 @@ async function fixture(t: test.TestContext) {
   const source = await coordinator.finalize(user.id, { protocol_version: 4, prepare_id: initial.command.prepare_id, request_id: initial.command.request_id, conversation_id: conversation.id, status: "success", provider_session_id: "synthetic-session", provider_checkpoint_id: base, effective_working_directory: "/synthetic", normalized_events: [{ type: "text", payload: { text: "synthetic" } }] });
   assert.ok(source.ok && source.outcome === "completed"); if (!source.ok || source.outcome !== "completed") throw Error("finalize failed");
   let now = new Date(); const silence = new NativeLiveSilenceWakeService(database.db, () => now);
-  const schedule = await silence.readSchedule({ userId: user.id }); assert.ok(schedule); now = new Date(schedule.postTurnDueAt);
-  assert.equal((await silence.fire({ userId: user.id, epochId: schedule.epochId, slot: "post_turn_idle" })).outcome, "queued");
-  const prepareId = silenceWakePreparationId(schedule.epochId, "post_turn_idle");
+  const schedule = await silence.readSchedule({ userId: user.id }); assert.ok(schedule); now = new Date(schedule.longIdleDueAt);
+  assert.equal((await silence.fire({ userId: user.id, epochId: schedule.epochId, slot: "long_idle" })).outcome, "queued");
+  const prepareId = silenceWakePreparationId(schedule.epochId, "idle_1");
   await database.db.update(nativeLiveTurnPreparations).set({ runtimeMode: "resume" }).where(eq(nativeLiveTurnPreparations.id, prepareId));
   const wake = await port.getPreparation({ userId: user.id, prepareId }); assert.ok(wake);
   const result = { protocol_version: 4, prepare_id: prepareId, request_id: wake.requestId, conversation_id: conversation.id, status: "success", provider_session_id: "synthetic-session", provider_checkpoint_id: next, effective_working_directory: "/synthetic", normalized_events: [{ type: "text", payload: { text: "<quiet />" } }] };
   const send = () => coordinator.prepare(user.id, { dispatch_target: "claude_code", request_id: crypto.randomUUID(), operation: "send", conversation_id: conversation.id, expected_head_message_id: source.assistantMessageId, text: "next synthetic" });
   const visibleCount = async () => (await database.db.select({ count: sql<number>`count(*)::int` }).from(conversationMessages).where(eq(conversationMessages.conversationId, conversation.id)))[0]!.count;
   // The recurring wake rides the long slot; each fire moves its due time, so
-  // read it back and address the numbered receipt it creates.
-  let recurring = 0;
+  // read it back and address the numbered receipt it creates. The fixture used idle_1.
+  let recurring = 1;
   const longWake = async () => {
     const current = await silence.readSchedule({ userId: user.id }); assert.ok(current);
     now = new Date(current.longIdleDueAt);

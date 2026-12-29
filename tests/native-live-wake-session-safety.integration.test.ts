@@ -26,9 +26,9 @@ for(const scenario of ['quiet','stale','fork-source'] as const) test(`discarded 
  const source=await coordinator.finalize(user.id,{protocol_version:4,prepare_id:foreground.command.prepare_id,request_id:foreground.command.request_id,conversation_id:conversation.id,status:'success',provider_session_id:'synthetic-source',provider_checkpoint_id:foreground.command.prepare_id,normalized_events:[{type:'text',payload:{text:'synthetic'}}]});
  assert.ok(source.ok && source.outcome==='completed');if(!source.ok || source.outcome!=='completed')throw new Error('finalize failed');
  let now=new Date();const silence=new NativeLiveSilenceWakeService(database.db,()=>now);
- const schedule=await silence.readSchedule({userId:user.id});assert.ok(schedule);now=new Date(schedule.postTurnDueAt);
- assert.equal((await silence.fire({userId:user.id,epochId:schedule.epochId,slot:'post_turn_idle'})).outcome,'queued');
- const prepareId=silenceWakePreparationId(schedule.epochId,'post_turn_idle');
+ const schedule=await silence.readSchedule({userId:user.id});assert.ok(schedule);now=new Date(schedule.longIdleDueAt);
+ assert.equal((await silence.fire({userId:user.id,epochId:schedule.epochId,slot:'long_idle'})).outcome,'queued');
+ const prepareId=silenceWakePreparationId(schedule.epochId,'idle_1');
  // Simulate the future same-session dispatch without enabling it in production.
  if(scenario!=='fork-source')await database.db.update(nativeLiveTurnPreparations).set({runtimeMode:'resume'}).where(eq(nativeLiveTurnPreparations.id,prepareId));
  const wake=await port.getPreparation({userId:user.id,prepareId});assert.ok(wake);
@@ -70,9 +70,9 @@ for(const output of ['quiet','visible'] as const) test(`stale ${output} same-ses
   assert.equal(source.ok,true);if(!source.ok || source.outcome!=='completed')throw Error('source finalize failed');
   let now=new Date();const silence=new NativeLiveSilenceWakeService(database.db,()=>now);
   const schedule=await silence.readSchedule({userId:user.id});assert.ok(schedule);
-  now=new Date(schedule.postTurnDueAt);
-  assert.equal((await silence.fire({userId:user.id,epochId:schedule.epochId,slot:'post_turn_idle'})).outcome,'queued');
-  const wakeId=silenceWakePreparationId(schedule.epochId,'post_turn_idle');
+  now=new Date(schedule.longIdleDueAt);
+  assert.equal((await silence.fire({userId:user.id,epochId:schedule.epochId,slot:'long_idle'})).outcome,'queued');
+  const wakeId=silenceWakePreparationId(schedule.epochId,'idle_1');
   await database.db.update(nativeLiveTurnPreparations).set({runtimeMode:'resume'}).where(eq(nativeLiveTurnPreparations.id,wakeId));
   const wake=await port.getPreparation({userId:user.id,prepareId:wakeId});assert.ok(wake);
   const pending=await coordinator.prepare(user.id,{

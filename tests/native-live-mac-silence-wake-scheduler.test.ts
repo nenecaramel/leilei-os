@@ -12,9 +12,7 @@ class FakeClient implements NativeLiveMacSilenceWakeClient {
   schedule = {
     epochId,
     conversationId,
-    postTurnDueAt: "2026-10-04T01:08:00.000Z",
     longIdleDueAt: "2026-10-04T02:40:00.000Z",
-    postTurnConsumed: false,
     longIdleConsumed: false,
   };
   fired: unknown[] = [];
@@ -23,43 +21,39 @@ class FakeClient implements NativeLiveMacSilenceWakeClient {
     return this.schedule;
   }
 
-  async fireSilenceWake(input: { epochId: string; slot: "post_turn_idle" | "long_idle" }) {
+  async fireSilenceWake(input: { epochId: string; slot: "long_idle" }) {
     this.fired.push(input);
-    if (input.slot === "post_turn_idle") this.schedule.postTurnConsumed = true;
-    else this.schedule.longIdleConsumed = true;
+    // Firing one wake moves the due time to the next.
+    this.schedule = { ...this.schedule, longIdleDueAt: "2026-10-04T04:20:00.000Z" };
     return { outcome: "queued" as const, schedule: this.schedule };
   }
 }
 
-test("Mac silence scheduler wakes once at the short deadline and preserves long idle", async () => {
-  let now = Date.parse("2026-10-04T01:07:00.000Z");
+test("Mac silence scheduler wakes at the deadline and then waits for the next one", async () => {
+  let now = Date.parse("2026-10-04T02:39:00.000Z");
   const client = new FakeClient();
   const scheduler = new NativeLiveMacSilenceWakeScheduler(client, () => now);
   await scheduler.refresh();
 
-  assert.equal(scheduler.nextDeadlineAt(), Date.parse("2026-10-04T01:08:00.000Z"));
-  now = Date.parse("2026-10-04T01:08:00.000Z");
-  assert.deepEqual(await scheduler.fireDue(), {
-    outcome: "queued",
-    slot: "post_turn_idle",
-  });
-  assert.deepEqual(client.fired, [{ epochId, slot: "post_turn_idle" }]);
   assert.equal(scheduler.nextDeadlineAt(), Date.parse("2026-10-04T02:40:00.000Z"));
+  assert.deepEqual(await scheduler.fireDue(), { outcome: "not_due" });
+  now = Date.parse("2026-10-04T02:40:00.000Z");
+  assert.deepEqual(await scheduler.fireDue(), { outcome: "queued", slot: "long_idle" });
+  assert.deepEqual(client.fired, [{ epochId, slot: "long_idle" }]);
+  assert.equal(scheduler.nextDeadlineAt(), Date.parse("2026-10-04T04:20:00.000Z"));
 });
 
-test("Mac sleep catch-up drops the short slot when long idle is also due", async () => {
+test("a Mac that slept through the deadline fires one wake, not several", async () => {
   const client = new FakeClient();
   const scheduler = new NativeLiveMacSilenceWakeScheduler(
     client,
-    () => Date.parse("2026-10-04T02:41:00.000Z"),
+    () => Date.parse("2026-10-04T04:00:00.000Z"),
   );
   await scheduler.refresh();
-
-  assert.deepEqual(await scheduler.fireDue(), {
-    outcome: "queued",
-    slot: "long_idle",
-  });
-  assert.deepEqual(client.fired, [{ epochId, slot: "long_idle" }]);
+  assert.equal(scheduler.nextDeadlineAt(), Date.parse("2026-10-04T04:00:00.000Z"));
+  assert.equal((await scheduler.fireDue()).outcome, "queued");
+  assert.deepEqual(await scheduler.fireDue(), { outcome: "not_due" });
+  assert.equal(client.fired.length, 1);
 });
 
 test("new epoch from the backend replaces all old local deadlines", async () => {
@@ -73,13 +67,11 @@ test("new epoch from the backend replaces all old local deadlines", async () => 
   client.schedule = {
     epochId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     conversationId,
-    postTurnDueAt: "2026-10-04T04:08:00.000Z",
     longIdleDueAt: "2026-10-04T05:40:00.000Z",
-    postTurnConsumed: false,
     longIdleConsumed: false,
   };
   await scheduler.refresh();
-  assert.equal(scheduler.nextDeadlineAt(), Date.parse("2026-10-04T04:08:00.000Z"));
+  assert.equal(scheduler.nextDeadlineAt(), Date.parse("2026-10-04T05:40:00.000Z"));
 });
 
 
@@ -87,9 +79,7 @@ test("Mac silence scheduler propagates backend ignored reason", async () => {
   const schedule = {
     epochId,
     conversationId,
-    postTurnDueAt: "2026-10-04T01:08:00.000Z",
     longIdleDueAt: "2026-10-04T02:40:00.000Z",
-    postTurnConsumed: false,
     longIdleConsumed: false,
   };
   const client: NativeLiveMacSilenceWakeClient = {
@@ -106,13 +96,13 @@ test("Mac silence scheduler propagates backend ignored reason", async () => {
   };
   const scheduler = new NativeLiveMacSilenceWakeScheduler(
     client,
-    () => Date.parse("2026-10-04T01:08:00.000Z"),
+    () => Date.parse("2026-10-04T02:40:00.000Z"),
   );
   await scheduler.refresh();
 
   assert.deepEqual(await scheduler.fireDue(), {
     outcome: "ignored",
-    slot: "post_turn_idle",
+    slot: "long_idle",
     reason: "foreground_active",
   });
   assert.equal(scheduler.nextDeadlineAt(), null);
@@ -121,15 +111,15 @@ test("Mac silence scheduler propagates backend ignored reason", async () => {
 test("local switch blocks due wake and resumes without replacing the epoch", async () => {
   let enabled=true;
   const client=new FakeClient();
-  const scheduler=new NativeLiveMacSilenceWakeScheduler(client,()=>Date.parse("2026-10-04T01:08:00Z"),{isEnabled:()=>enabled,watch:()=>()=>{}});
+  const scheduler=new NativeLiveMacSilenceWakeScheduler(client,()=>Date.parse("2026-10-04T02:40:00Z"),{isEnabled:()=>enabled,watch:()=>()=>{}});
   await scheduler.refresh();
   enabled=false;
   assert.equal(scheduler.nextDeadlineAt(),null);
   assert.deepEqual(await scheduler.fireDue(),{outcome:"not_due"});
   assert.equal(client.fired.length,0);
   enabled=true;
-  assert.deepEqual(await scheduler.fireDue(),{outcome:"queued",slot:"post_turn_idle"});
-  assert.deepEqual(client.fired,[{epochId,slot:"post_turn_idle"}]);
+  assert.deepEqual(await scheduler.fireDue(),{outcome:"queued",slot:"long_idle"});
+  assert.deepEqual(client.fired,[{epochId,slot:"long_idle"}]);
 });
 
 test("an ignored fire that still looks due locally backs off instead of spinning", async () => {
@@ -138,9 +128,7 @@ test("an ignored fire that still looks due locally backs off instead of spinning
   const schedule = {
     epochId,
     conversationId,
-    postTurnDueAt: "2026-10-04T01:08:00.000Z",
     longIdleDueAt: "2026-10-04T02:40:00.000Z",
-    postTurnConsumed: true,
     longIdleConsumed: false,
   };
   const client: NativeLiveMacSilenceWakeClient = {

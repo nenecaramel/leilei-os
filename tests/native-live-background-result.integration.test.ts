@@ -76,12 +76,12 @@ for (const legacy of [false, true] as const) test(`visible Silence Wake followed
   const silence = new NativeLiveSilenceWakeService(f.database.db, () => now);
   const schedule = await silence.readSchedule({ userId: f.user.id });
   assert.ok(schedule);
-  now = new Date(schedule.postTurnDueAt);
+  now = new Date(schedule.longIdleDueAt);
   assert.equal((await silence.fire({
-    userId: f.user.id, epochId: schedule.epochId, slot: "post_turn_idle",
+    userId: f.user.id, epochId: schedule.epochId, slot: "long_idle",
   })).outcome, "queued");
 
-  const wakeId = silenceWakePreparationId(schedule.epochId, "post_turn_idle");
+  const wakeId = silenceWakePreparationId(schedule.epochId, "idle_1");
   const wake = await new DrizzleNativeLiveBackendTurnPort(f.database.db)
     .getPreparation({ userId: f.user.id, prepareId: wakeId });
   assert.ok(wake);
@@ -166,11 +166,11 @@ async function strandedRejectedWake(t: test.TestContext, intermediate = false, o
   const silence = new NativeLiveSilenceWakeService(f.database.db, () => now);
   const schedule = await silence.readSchedule({ userId: f.user.id });
   assert.ok(schedule);
-  now = new Date(schedule.postTurnDueAt);
+  now = new Date(schedule.longIdleDueAt);
   assert.equal((await silence.fire({
-    userId: f.user.id, epochId: schedule.epochId, slot: "post_turn_idle",
+    userId: f.user.id, epochId: schedule.epochId, slot: "long_idle",
   })).outcome, "queued");
-  const wakeId = silenceWakePreparationId(schedule.epochId, "post_turn_idle");
+  const wakeId = silenceWakePreparationId(schedule.epochId, "idle_1");
   const wake = await new DrizzleNativeLiveBackendTurnPort(f.database.db)
     .getPreparation({ userId: f.user.id, prepareId: wakeId });
   assert.ok(wake);
