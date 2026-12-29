@@ -56,7 +56,7 @@ export async function readNativeResumeCheckpoint(db: Executor, input: { userId: 
 // failed input. Only then may a later send keep the generation-stale cursor;
 // falling back to the canonical base would make the quiet Wake itself look
 // like unsynchronized history.
-export async function readSendResumeCheckpoint(db: Executor, input: { userId: string; conversationId: string; canonicalMessageId: string }): Promise<string | null> {
+export async function readSendResumeCheckpoint(db: Pick<Executor, "execute">, input: { userId: string; conversationId: string; canonicalMessageId: string }): Promise<string | null> {
   const [row] = await db.execute<{ checkpoint: string | null }>(sql`
     SELECT CASE WHEN ${nativeResumeTailValidSql("cp", "c", false)} AND EXISTS (
         SELECT 1 FROM native_live_turn_preparations failed
