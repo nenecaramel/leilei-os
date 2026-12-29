@@ -28,7 +28,7 @@ export async function settleDrainedNativeSource(input, pinned, { pollMs = 100, q
     if (pinned.bytes.length && pinned.bytes.at(-1) !== 10 && !suffix.startsWith('\n')) throw new Error();
     const appended = suffix.split('\n').filter(line => line.trim()).map(line => JSON.parse(line));
     if (!appended.length || appended.some(entry => !entry || typeof entry !== 'object' || Array.isArray(entry)
-      || !['last-prompt', 'cost-state'].includes(entry.type) || Object.hasOwn(entry, 'uuid') || Object.hasOwn(entry, 'parentUuid')
+      || !['last-prompt', 'cost-state', 'api-request-route'].includes(entry.type) || Object.hasOwn(entry, 'uuid') || Object.hasOwn(entry, 'parentUuid')
       || (Object.hasOwn(entry, 'sessionId') && entry.sessionId !== input.expectedSessionId))) throw new Error();
   } catch { throw fail('NATIVE_INSPECTION_CHANGED'); }
   return { ...input, expectedRevision: current.revision };

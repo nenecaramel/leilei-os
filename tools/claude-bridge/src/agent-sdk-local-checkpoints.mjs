@@ -8,6 +8,7 @@ import {
   sdkFailedReplyTailStart,
 } from "./agent-sdk-transport-support.mjs";
 import { isImageSourceNotice } from "./user-message-content.mjs";
+import { isDesktopWindowNote } from "./desktop-window-note.mjs";
 
 /**
  * The local SDK transcript as the transport's source of truth: reading it,
@@ -76,7 +77,7 @@ export class AgentSdkLocalCheckpoints {
     }
     const byId = new Map(this.chainEntries(verified.prefix).map(entry => [entry.uuid, entry]));
     for (let id = tailId; id !== checkpointId; id = byId.get(id).parentUuid) {
-      if (byId.get(id).entrypoint !== "sdk-ts") throw conflict();
+      if (byId.get(id).entrypoint !== "sdk-ts" && !isDesktopWindowNote(byId.get(id))) throw conflict();
     }
   }
 
@@ -101,7 +102,7 @@ export class AgentSdkLocalCheckpoints {
     const failedInputs = new Set(failedUserMessageUuids);
     let sameCanonicalTurn = false;
     let failedInputOnly = false;
-    const orderedSuffix = suffix.reverse();
+    const orderedSuffix = suffix.reverse().filter(entry => !isDesktopWindowNote(entry));
     const approvedInputs = new Set([...failedInputs, ...(userMessageUuid ? [userMessageUuid] : [])]);
     const interruptedStart = sdkInterruptedTailStart(orderedSuffix, approvedInputs, sessionId)
       ?? sdkRefusalTailStart(orderedSuffix, approvedInputs, sessionId)

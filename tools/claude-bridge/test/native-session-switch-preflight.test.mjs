@@ -289,7 +289,7 @@ test('continuation detects transcript changes across state round trips before bi
 test('Desktop continuation re-pins only native exit metadata the drained daemon writer appends around its receipt', async t => {
   const { handoffNativeContinuationToDesktop } = await import('../src/native-session-continuation.mjs');
   const { createNativeSessionDrainServer } = await import('../src/native-session-daemon-drain.mjs');
-  const exitMetadata = [{ type: 'last-prompt', lastPrompt: 'PRIVATE_PROMPT', sessionId: A }, { type: 'cost-state', sessionId: A, totalCostUSD: 1 }];
+  const exitMetadata = [{ type: 'last-prompt', lastPrompt: 'PRIVATE_PROMPT', sessionId: A }, { type: 'api-request-route', sessionId: A }, { type: 'cost-state', sessionId: A, totalCostUSD: 1 }];
   const newTurn = [{ type: 'user', uuid: D, parentUuid: CP, message: { content: 'new turn' } }];
   // The SDK child flushes its exit records either before or after the receipt.
   for (const [appended, delayMs] of [[exitMetadata, 0], [exitMetadata, 60], [newTurn, 60]]) {

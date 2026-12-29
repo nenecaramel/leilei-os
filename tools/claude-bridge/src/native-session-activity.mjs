@@ -16,7 +16,7 @@ export async function probeNativeProcessStart(pid, execute = executeFile) {
   return stdout.trim() || null;
 }
 
-async function readNativePeerRecords(directory) {
+export async function readNativePeerRecords(directory) {
   const records = [];
   const fail = reason => { throw Object.assign(new Error(reason), { reason }); };
   const files = await readdir(directory, { withFileTypes: true });

@@ -114,15 +114,19 @@ test('the archive step plans without AUTO_APPLY, applies with it, and reports on
   });
 });
 
-test('switching to LeileiOS refuses while Desktop runs, before credentials or any write', async () => {
+test('switching to LeileiOS without the phone lock refuses while Desktop runs, before credentials or any write', async () => {
   // Desktop can restart a window to run its scheduled wake, which appends to the
   // session LeileiOS continues. Only a quit Desktop cannot.
-  const { runLocalSwitch, desktopAppRunning } = await import('../../../scripts/native-session-local.mjs');
+  const { runLocalSwitch, desktopAppRunning, desktopCanInterfere } = await import('../../../scripts/native-session-local.mjs');
   assert.throws(() => runLocalSwitch(['leileios', '00000000-0000-4000-8000-000000000001'], {
     desktopRunning: () => true, execute() { assert.fail('must not execute'); } }), error => error.message === 'NATIVE_DESKTOP_STILL_RUNNING');
   assert.equal(desktopAppRunning({ execute: (command, args) => { assert.deepEqual([command, args], ['/usr/bin/pgrep', ['-x', 'Claude']]); return '123\n'; } }), true);
   assert.equal(desktopAppRunning({ execute: () => { throw Object.assign(new Error('exit 1'), { status: 1 }); } }), false);
   assert.throws(() => desktopAppRunning({ execute: () => { throw Object.assign(new Error('boom'), { status: 2 }); } }), /DESKTOP_STATE_UNKNOWN/);
+  // With the hook installed the open Desktop is refused per session instead.
+  assert.equal(desktopCanInterfere({ running: () => true, locked: () => false }), true);
+  assert.equal(desktopCanInterfere({ running: () => true, locked: () => true }), false);
+  assert.equal(desktopCanInterfere({ running: () => false, locked: () => false }), false);
   const calls = [];
   runLocalSwitch(['desktop', '00000000-0000-4000-8000-000000000001'], { desktopRunning: () => true, print() {},
     execute(command) { calls.push(command); return command === 'railway' ? JSON.stringify({ NATIVE_LIVE_RELAY_AUTH_TOKEN: 't', MCP_SERVER_URL: 'https://fixture.example' }) : '{}'; } });
