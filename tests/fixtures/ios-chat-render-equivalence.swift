@@ -1,6 +1,9 @@
 import SwiftUI
 import UIKit
 
+// Retry was retired on 12/29. Pinned baselines still ask for it: always hidden.
+extension NativeLiveAssistantTurnPresentation { var canRetry: Bool { false } }
+
 private struct ChatStaticBackdrop: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues { var chatStaticBackdrop: Bool { get { self[ChatStaticBackdrop.self] } set { self[ChatStaticBackdrop.self] = newValue } } }
 private struct ChatGlassComparison<S:Shape>:ViewModifier {

@@ -155,7 +155,7 @@ function instrument(source: string, file: string) {
       .replace('.transition(\n                        .move(edge: .top)', '.chatFrame("copy-feedback")\n.transition(\n                        .move(edge: .top)');
     if (file === 'NativeLiveMessageSurface.swift') source += `\nextension NativeLiveMessageSurface {
       static func fixture(_ name:String) -> NativeLiveMessageSurface {
-        var view = NativeLiveMessageSurface(snapshot:ChatRenderFixtures.snapshot(name),historySnapshot:nil,syncState:.ready,isAuthenticated:true,hasActiveConversation:true,isTurnInFlight:false,pendingOperation:nil,runtimeSurface:nil,onResolveRuntimeInteraction:{_,_ in},onRefresh:{},onLoadOlder:{},onRetryMessage:{_ in},onEditMessage:{_ in})
+        var view = NativeLiveMessageSurface(snapshot:ChatRenderFixtures.snapshot(name),historySnapshot:nil,syncState:.ready,isAuthenticated:true,hasActiveConversation:true,isTurnInFlight:false,pendingOperation:nil,runtimeSurface:nil,onResolveRuntimeInteraction:{_,_ in},onRefresh:{},onLoadOlder:{},${source.includes('let onRetryMessage:') ? 'onRetryMessage:{_ in},' : ''}onEditMessage:{_ in})
         if name == "copy" { view._copyFeedbackText = State(initialValue:"Message copied"); view._copiedMessageID = State(initialValue:"assistant") }
         if name == "load-older" { view._isLoadingOlderMessages = State(initialValue:true) }
         if name == "return-bottom" { var state=NativeLiveConversationScrollState(); state.interactionChanged(true);state.geometryChanged(isNearBottom:false);state.interactionChanged(false);view._scrollState=State(initialValue:state) }

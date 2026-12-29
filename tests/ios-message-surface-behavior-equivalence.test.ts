@@ -64,7 +64,8 @@ test('MessageSurface conserves every observer, state owner, callback body and sc
     .replace('.scrollClipDisabled(chatTheme!=.iMessage)', '.scrollClipDisabled()')
     .replace(boundedFollow,priorFollow),observers(baseline));
   const declarations=(s:string)=>compact(s.slice(s.indexOf('@EnvironmentObject'),s.indexOf('var body:')));
-  assert.equal(declarations(current).replace('@Environment(\\.chatTheme)privatevarchatTheme','').replace('@StateprivatevarisKeyboardShown=false',''),declarations(baseline));
+  assert.equal(declarations(current).replace('@Environment(\\.chatTheme)privatevarchatTheme','').replace('@StateprivatevarisKeyboardShown=false',''),
+    declarations(baseline).replace('letonRetryMessage:(String)->Void',''),'only the retired Retry callback is gone');
   assert.match(current, /if !isAuthenticated \{\s*Self\.scrollableState \{ AppStateSurface\(title: "Sign in"\) \}/);
   assert.match(current, /else if pendingOperation != nil \{\s*messageList\(snapshot\)/);
   assert.match(current, /case \.content: messageList\(snapshot\)/);
@@ -82,7 +83,7 @@ test('MessageSurface conserves every observer, state owner, callback body and sc
   const newList=block(list,'LazyVStack(').replaceAll('pagination()', 'loadOlderButton(snapshot)').replaceAll('onCopyMessage($0,row.id)','copyMessage($0,messageID:row.id)').replaceAll('currentHeadMessageID','snapshot?.currentHeadMessageId');
   assert.match(list, /rowSpacing: CGFloat = ChatPresentationLayout\.turnSpacing/);
   assert.match(current, /rowSpacing: chatTheme == \.iMessage \? ChatPresentationLayout\.iMessageTurnSpacing : ChatPresentationLayout\.turnSpacing/);
-  assert.equal(newList,oldList,'row identity, measurements, order, pagination slots and bottom anchor');
+  assert.equal(newList,oldList.replace('onRetryMessage:onRetryMessage,',''),'row identity, measurements, order, pagination slots and bottom anchor');
 });
 // Chrome appearance (insets, offsets, spacing, fonts) is owner-tuned; its
 // content, accessibility and transitions stay conserved.

@@ -19,7 +19,6 @@ struct NativeLiveMessageSurface: View {
         ) async throws -> Void
     let onRefresh: () async -> Void
     let onLoadOlder: () async -> Void
-    let onRetryMessage: (String) -> Void
     let onEditMessage: (NativeLiveCurrentPathMessage) -> Void
     var isComposerFocused = false
 
@@ -101,7 +100,6 @@ struct NativeLiveMessageSurface: View {
                     copiedMessageID: copiedMessageID,
                     bottomAnchorID: bottomAnchorID,
                     onCopyMessage: { copyMessage($0, messageID: $1) },
-                    onRetryMessage: onRetryMessage,
                     onEditMessage: onEditMessage,
                     onResolveRuntimeInteraction: onResolveRuntimeInteraction,
                     rowSpacing: chatTheme == .iMessage ? ChatPresentationLayout.iMessageTurnSpacing : ChatPresentationLayout.turnSpacing,

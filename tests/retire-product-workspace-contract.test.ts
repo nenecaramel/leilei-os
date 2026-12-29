@@ -21,13 +21,13 @@ test("retired product routes stay unavailable even if legacy composition supplie
   });
 });
 
-test("iOS has no Product Workspace authority and retains Context, Usage and Fork Session", () => {
+test("iOS has no Product Workspace authority and retains Context and Usage", () => {
   const root = "ios/LeileiOS/LeileiOS/";
   for (const file of ["Navigation/AppPage.swift", "Navigation/SidebarView.swift", "Navigation/PageContainer.swift", "Chat/ChatView.swift", "Chat/ChatView+MessageMutation.swift", "App/AppModel.swift", "App/NativeLiveTurnController.swift", "Infrastructure/API/NativeLive/NativeLiveAPI.swift"]) {
     assert.doesNotMatch(readFileSync(root + file, "utf8"), /\.workspaces|selectedWorkspaceID|activeNativeLiveWorkspace|workspaceID|workspace_id|shouldBindWorkspace/);
   }
   assert.equal(existsSync(root + "Infrastructure/API/Workspace"), false);
   const page = readFileSync(root + "Navigation/PageContainer.swift", "utf8");
-  for (const label of ["Context", "Claude Usage", "Fork Session"]) assert.ok(page.includes(`"${label}"`));
+  for (const label of ["Context", "Claude Usage"]) assert.ok(page.includes(`"${label}"`));
   assert.match(readFileSync(root + "Pages/ContextOverviewSheet.swift", "utf8"), /struct ContextOverviewSheet/);
 });

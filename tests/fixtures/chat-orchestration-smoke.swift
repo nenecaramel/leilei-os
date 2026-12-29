@@ -60,16 +60,9 @@ final class OrchestrationNoNetwork: URLProtocol {
             precondition(call.workspace == nil && OrchestrationProbe.draftCommits == 1 && view.isDraftCommitInFlight, "Draft commit semantics")
             precondition(OrchestrationProbe.lifecycle == ["create"], "Draft creation must precede send")
             OrchestrationProbe.hold = false; await settle { !view.isDraftCommitInFlight && view.pendingOperation == nil }
-            print("Chat orchestration smoke PASS: hosted SwiftUI text/edit/retry/voice/attachments, pending ownership, interrupted/failure recovery, runtime input/interrupt, lifecycle/conversation switch, draft rebase and focus")
+            print("Chat orchestration smoke PASS: hosted SwiftUI text/edit/voice/attachments, pending ownership, interrupted/failure recovery, runtime input/interrupt, lifecycle/conversation switch, draft rebase and focus")
             fflush(stdout); exit(0)
         }
-        // Retry reserves the exact target synchronously, without consuming text.
-        view.messageText = "retain"; OrchestrationProbe.hold = true
-        view.retryMessage("exact-user"); view.retryMessage("different-user")
-        precondition(view.pendingOperation?.targetUserMessageID == "exact-user")
-        await settle { OrchestrationProbe.calls.count == 1 }
-        precondition(OrchestrationProbe.calls[0].target == "exact-user" && view.messageText == "retain")
-        OrchestrationProbe.hold = false; await settle { view.pendingOperation == nil }
         // Real canonical projection retains only ready existing attachments.
         let attachment: [String: NativeLiveJSONValue] = ["attachment_id": .string("retained-id"), "filename": .string("note.txt"), "mime_type": .string("text/plain"), "kind": .string("file"), "materialization": .string("ready"), "size_bytes": .number(7)]
         let message = NativeLiveCurrentPathMessage(id: "edit-user", conversationId: OrchestrationProbe.id.uuidString, parentMessageId: nil, role: "user", status: "completed", createdAt: "now", completedAt: "now", blocks: [

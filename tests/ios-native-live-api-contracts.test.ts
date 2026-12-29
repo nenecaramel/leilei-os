@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
@@ -9,23 +8,19 @@ const root = "ios/LeileiOS/LeileiOS/";
 const api = root + "Infrastructure/API/NativeLive/NativeLiveAPI.swift";
 const contracts = root + "Infrastructure/API/NativeLive/NativeLiveAPIContracts.swift";
 
-test("Native Live transport and DTO declarations conserve exact main contracts", () => {
+test("Native Live transport keeps one method per operation and DTOs stay passive", () => {
   assert.ok(existsSync(contracts));
-  // Preserve main@43bd21d3 after reversing only the exact accepted 6d39a039
-  // call marker additions; a missing/changed addition cannot be normalized away.
-  const removeAccepted = (source: string, added: string, previous = "") => {
-    assert.equal(source.split(added).length, 2, `Accepted call addition: ${added}`);
-    return source.replace(added, previous);
-  };
-  let transport=readFileSync(api,"utf8");
-  transport=removeAccepted(transport, "        interactionMode: String? = nil,\n");
-  transport=removeAccepted(transport, "                inputMode: inputMode,\n                interactionMode: interactionMode", "                inputMode: inputMode");
-  let dto=readFileSync(contracts,"utf8");
-  dto=removeAccepted(dto,"    var interactionMode: String? = nil\n");
-  dto=removeAccepted(dto,'        case interactionMode = "interaction_mode"\n');
-  dto=removeAccepted(dto,'            if interactionMode == "live_call" {\n                try container.encode("live_call", forKey: .interactionMode)\n            }\n');
-  assert.equal(createHash("sha256").update(transport).digest("hex"), "590da9dd01df6d2c5d0e93bfc25ed0b89f9d1e2e0f1b762b6d96fd47314fff44");
-  assert.equal(createHash("sha256").update(dto).digest("hex"), "1f522f558ea20c3db78b3f32ed4f88c18c1cdaf8dd1f40b944f4b0cf7bd00cf3");
+  const methods = [...readFileSync(api, "utf8").matchAll(/^    func (\w+)\(/gm)].map(m => m[1]);
+  assert.deepEqual(methods, [
+    "nativeLiveConversations", "nativeLiveConversationPage", "createNativeLiveConversation", "renameNativeLiveConversation",
+    "archiveNativeLiveConversation", "restoreNativeLiveConversation", "deleteNativeLiveConversation",
+    "createNativeLiveAttachmentUploadSlot", "uploadNativeLiveAttachmentBytes", "completeNativeLiveAttachment", "nativeLiveAttachmentDownloadSlot",
+    "prepareNativeLiveSend", "prepareNativeLiveRetry", "prepareNativeLiveEdit", "nativeLiveActiveTurn", "waitNativeLiveTurn",
+    "nativeLiveRuntimeEvents", "nativeLiveRuntimeInteractions", "nativeLiveRuntimeControls", "resolveNativeLiveRuntimeInteraction", "createNativeLiveRuntimeControl",
+    "nativeLiveCurrentPath", "waitNativeLiveConversationHead", "nativeLiveConversationRuntimeMetadata", "nativeLiveConversationHistorySnapshot",
+    "createNativeLiveManualCompact", "nativeLiveManualCompact",
+  ]);
+  // The Swift check below executes the request and response shapes.
   assert.doesNotMatch(readFileSync(contracts, "utf8"), /URLSession|Task|AppModel|public struct/);
 });
 

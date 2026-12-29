@@ -155,8 +155,7 @@ struct NativeLiveConversationPresentationAssembler {
             let stable = identities.binding(prepareID:runtime.prepareID)?.stableAssistantID ?? "turn:prepare:\(runtime.prepareID)"
             // An active retry/edit owns its parent slot. Old siblings belong only to history.
             rows.removeAll { $0.assistant?.parentUserMessageID == user }
-            var turn = makeTurn(id:stable,message:nil,runtime:runtime,pending:nil,identities:identities,canonicalUserMessageIDs:canonicalUserMessageIDs,now:now)
-            turn.hasCanonicalRetryTarget = snapshot?.messages.contains(where:{ $0.id == user && $0.role == "user" }) == true
+            let turn = makeTurn(id:stable,message:nil,runtime:runtime,pending:nil,identities:identities,canonicalUserMessageIDs:canonicalUserMessageIDs,now:now)
             rows.append(.init(id:stable,user:nil,userBacking:nil,assistant:turn))
         }
         for row in rows {

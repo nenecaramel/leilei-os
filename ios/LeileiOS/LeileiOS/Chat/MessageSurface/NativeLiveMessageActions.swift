@@ -175,19 +175,15 @@ struct LightweightContextMenuInteraction: UIViewRepresentable {
 // *single* incoming iMessage text bubble. No row-wide gesture ownership.
 struct IMessageAssistantBubbleContextMenuInteraction: UIViewRepresentable {
     let text: String
-    let isRetryDisabled: Bool
     let cornerRadius: CGFloat
     let onCopy: (String) -> Void
-    let onRetry: (() -> Void)?
     let onTranslate: () -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
             text: text,
-            isRetryDisabled: isRetryDisabled,
             cornerRadius: cornerRadius,
             onCopy: onCopy,
-            onRetry: onRetry,
             onTranslate: onTranslate
         )
     }
@@ -202,34 +198,26 @@ struct IMessageAssistantBubbleContextMenuInteraction: UIViewRepresentable {
 
     func updateUIView(_ view: UIView, context: Context) {
         context.coordinator.text = text
-        context.coordinator.isRetryDisabled = isRetryDisabled
         context.coordinator.cornerRadius = cornerRadius
         context.coordinator.onCopy = onCopy
-        context.coordinator.onRetry = onRetry
         context.coordinator.onTranslate = onTranslate
     }
 
     final class Coordinator: NSObject, UIContextMenuInteractionDelegate {
         var text: String
-        var isRetryDisabled: Bool
         var cornerRadius: CGFloat
         var onCopy: (String) -> Void
-        var onRetry: (() -> Void)?
         var onTranslate: () -> Void
 
         init(
             text: String,
-            isRetryDisabled: Bool,
             cornerRadius: CGFloat,
             onCopy: @escaping (String) -> Void,
-            onRetry: (() -> Void)?,
             onTranslate: @escaping () -> Void
         ) {
             self.text = text
-            self.isRetryDisabled = isRetryDisabled
             self.cornerRadius = cornerRadius
             self.onCopy = onCopy
-            self.onRetry = onRetry
             self.onTranslate = onTranslate
         }
 
@@ -252,17 +240,6 @@ struct IMessageAssistantBubbleContextMenuInteraction: UIViewRepresentable {
                         self?.onCopy(original)
                     }
                 ]
-
-                if self.onRetry != nil {
-                    let retry = UIAction(
-                        title: "Retry",
-                        image: nil,
-                        attributes: self.isRetryDisabled ? [.disabled] : []
-                    ) { [weak self] _ in
-                        self?.onRetry?()
-                    }
-                    actions.append(retry)
-                }
 
                 actions.append(
                     UIAction(title: "Translate", image: nil) { [weak self] _ in

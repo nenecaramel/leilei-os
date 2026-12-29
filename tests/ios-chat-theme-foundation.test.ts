@@ -155,12 +155,8 @@ test('Only iMessage text adopts split, mirrored bubbles and native typography', 
   // thinking, tool controls, specialized blocks or links in iMessage mode.
   assert.match(assistant, /if chatTheme == \.original \{\s*nativeLiveAssistantActions\(/);
   assert.doesNotMatch(assistant, /content\.contextMenu/);
-  assert.match(assistant, /guard turn\.canRetry, let userID = turn\.parentUserMessageID else \{ return nil \}/);
-  assert.match(assistant, /onRetryMessage\(userID\)/);
   assert.match(assistant, /timestamp: turn\.visibleTimestamp\.map \{ MessageTimestampFormatter\.string\(from: \$0\) \}/);
   assert.match(assistant, /onCopy: onCopyMessage/);
-  assert.match(assistant, /onRetry: retryAction/);
-  assert.match(assistant, /isRetryDisabled: isTurnInFlight/);
 
   // Every assistant *text bubble*, not the whole row, receives the same
   // UIKit long-press interaction used by the user bubble.
@@ -174,12 +170,10 @@ test('Only iMessage text adopts split, mirrored bubbles and native typography', 
   assert.match(actions, /struct IMessageAssistantBubbleContextMenuInteraction: UIViewRepresentable/);
   assert.match(actions, /UIContextMenuInteraction\(delegate: context\.coordinator\)/);
   assert.match(actions, /UIAction\(title: "Copy"/);
-  assert.match(actions, /title: "Retry"/);
-  assert.match(actions, /self\.isRetryDisabled \? \[\.disabled\] : \[\]/);
   assert.match(actions, /UIAction\(title: "Translate"/);
   // The turn time left the long-press menu; it trails the turn's last text bubble.
   const assistantMenu = actions.slice(actions.indexOf('struct IMessageAssistantBubbleContextMenuInteraction'));
-  assert.doesNotMatch(assistantMenu, /timestamp|stamp|displayInline/);
+  assert.doesNotMatch(assistantMenu, /timestamp|stamp|displayInline|[rR]etry/);
   // Only the turn's last text bubble carries the time, anchored to its text.
   assert.match(bubble, /let lastTextBubbleIndex = segments\.lastIndex\(where: \{ \$0\.isTextBubble \}\)/);
   assert.match(bubble, /timestamp: index == lastTextBubbleIndex \? timestamp : nil/);
@@ -238,7 +232,6 @@ test('iMessage bubble tint follows the stored settings and never intercepts touc
   assert.match(bubble, /IMessageAssistantBubbleContextMenuInteraction\(/);
   assert.match(bubble, /\.translationPresentation\(/);
   assert.match(user, /LightweightContextMenuInteraction\(/);
-  assert.match(assistant, /onRetry: retryAction/);
 });
 
 

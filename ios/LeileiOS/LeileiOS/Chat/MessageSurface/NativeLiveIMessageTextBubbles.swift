@@ -2,7 +2,7 @@ import SwiftUI
 import Translation
 
 // Presentation-only segments. The original block identities, source text,
-// streaming lifecycle and copy/retry targets are never split or rewritten.
+// streaming lifecycle and copy targets are never split or rewritten.
 enum NativeLiveIMessageTextSegments {
     struct Segment: Identifiable {
         let node: NativeLiveVisualNode
@@ -197,8 +197,6 @@ private struct NativeLiveIMessageAssistantTextBubble: View {
     // Only the turn's last text bubble carries its time.
     let timestamp: String?
     let onCopy: (String) -> Void
-    let onRetry: (() -> Void)?
-    let isRetryDisabled: Bool
 
     @State private var showsTranslation = false
 
@@ -221,10 +219,8 @@ private struct NativeLiveIMessageAssistantTextBubble: View {
         .overlay {
             IMessageAssistantBubbleContextMenuInteraction(
                 text: plainText,
-                isRetryDisabled: isRetryDisabled,
                 cornerRadius: ChatPresentationLayout.iMessageUserBubbleRadius,
                 onCopy: onCopy,
-                onRetry: onRetry,
                 onTranslate: { showsTranslation = true }
             )
         }
@@ -262,8 +258,6 @@ struct NativeLiveIMessageTextBubbleList: View {
     let side: NativeLiveIMessageBubbleSide
     var timestamp: String? = nil
     var onCopy: ((String) -> Void)? = nil
-    var onRetry: (() -> Void)? = nil
-    var isRetryDisabled = false
 
     private var segments: [NativeLiveIMessageTextSegments.Segment] {
         let nodes = side == .outgoing ? presentation.textNodes : presentation.renderNodes
@@ -281,9 +275,7 @@ struct NativeLiveIMessageTextBubbleList: View {
                                 NativeLiveIMessageAssistantTextBubble(
                                     node: segment.node,
                                     timestamp: index == lastTextBubbleIndex ? timestamp : nil,
-                                    onCopy: onCopy ?? { _ in },
-                                    onRetry: onRetry,
-                                    isRetryDisabled: isRetryDisabled
+                                    onCopy: onCopy ?? { _ in }
                                 )
                                 .frame(maxWidth:.infinity,alignment:.leading)
                                 // Mirror the user's exact 70pt clearance so

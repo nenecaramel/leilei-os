@@ -10,7 +10,6 @@ func nativeLiveMessageList<Pagination: View>(
     copiedMessageID: String?,
     bottomAnchorID: String,
     onCopyMessage: @escaping (String, String) -> Void,
-    onRetryMessage: @escaping (String) -> Void,
     onEditMessage: @escaping (NativeLiveCurrentPathMessage) -> Void,
     onResolveRuntimeInteraction: @escaping (NativeLiveRuntimeInteractionSnapshot, [String: NativeLiveJSONValue]) async throws -> Void,
     rowSpacing: CGFloat = ChatPresentationLayout.turnSpacing,
@@ -25,7 +24,7 @@ func nativeLiveMessageList<Pagination: View>(
             NativeLiveMessageRow(row:row,
                 isCurrentHead:row.assistant?.canonicalMessageID == currentHeadMessageID,
                 isTurnInFlight:isTurnInFlight,isCopied:copiedMessageID == row.id,
-                onCopyMessage:{ onCopyMessage($0,row.id) },onRetryMessage:onRetryMessage,
+                onCopyMessage:{ onCopyMessage($0,row.id) },
                 onEditMessage:onEditMessage,onResolveInteraction:onResolveRuntimeInteraction)
                 .id(row.id)
                 .background(GeometryReader { geometry in

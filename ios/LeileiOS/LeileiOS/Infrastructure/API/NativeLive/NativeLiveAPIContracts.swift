@@ -1,12 +1,5 @@
 import Foundation
 
-struct NativeLiveExternalSessionRequestEnvelope:
-    Decodable,
-    Sendable {
-    let success: Bool
-    let data: NativeLiveExternalSessionRequestSnapshot
-}
-
 struct NativeLiveManualCompactEnvelope:
     Decodable,
     Sendable {
@@ -41,22 +34,6 @@ struct NativeLiveConversationHistoryEnvelope:
     Sendable {
     let success: Bool
     let data: NativeLiveConversationHistorySnapshot
-}
-
-struct CreateNativeLiveConversationFromClaudeSessionBody:
-    Encodable,
-    Sendable {
-    let requestID: String
-    let sourceSessionID: String
-    let title: String?
-    let historySnapshot: NativeLiveConversationHistoryUpload?
-
-    enum CodingKeys: String, CodingKey {
-        case requestID = "request_id"
-        case sourceSessionID = "source_session_id"
-        case title
-        case historySnapshot = "history_snapshot"
-    }
 }
 
 struct CreateNativeLiveConversationBody: Encodable, Sendable {

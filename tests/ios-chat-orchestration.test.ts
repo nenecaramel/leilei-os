@@ -22,7 +22,7 @@ function block(s: string, marker: string) {
 }
 const boundaries = {
   'ChatView+RuntimeControl.swift': ['visibleRuntimeSurface:', 'isRuntimeTurnActive:', 'pendingMidTurnDeliverySignal:', 'runtimeInterruptRequested:', 'sendMidTurnInput(', 'reconcilePendingMidTurnDelivery(', 'interruptCurrentTurn()'],
-  'ChatView+MessageMutation.swift': ['retryMessage(', 'beginEditing(', 'cancelEditing()', 'executionSelection:', 'sendMessage()', 'voiceEnabled:', 'sendVoiceMessage(', 'sendNewMessage('],
+  'ChatView+MessageMutation.swift': ['beginEditing(', 'cancelEditing()', 'executionSelection:', 'sendMessage()', 'voiceEnabled:', 'sendVoiceMessage(', 'sendNewMessage('],
   'ChatView+AttachmentFlow.swift': ['addAttachment(', 'retryAttachmentUpload(', 'uploadAttachment(', 'importPhotos(', 'importFiles('],
   'ChatView+ConversationLifecycle.swift': ['isConversationLoading:'],
 };
@@ -114,7 +114,11 @@ test('page retains state wrappers, lifecycle installation and exact UI/scroll wi
     .replace(',isComposerFocused:isComposerFocused)', ')')
     .replace(/\/\/Messagesdissolve.*?navigationbar\.(?=\.mask)/, '')
     .replace('.mask{SoftBottomEdge().padding(.top,-1_000).padding(.bottom,-composerHeight)}', '');
-  assert.equal(currentSurfaceCall, surfaceCall(block(baseline, 'var body:')),
+  // The owner retired Retry on 12/29; every other route stays.
+  const retiredRetry = 'onRetryMessage:{targetUserMessageIDinretryMessage(targetUserMessageID)},';
+  const baselineSurfaceCall = surfaceCall(block(baseline, 'var body:'));
+  assert.ok(baselineSurfaceCall.includes(retiredRetry));
+  assert.equal(currentSurfaceCall, baselineSurfaceCall.replace(retiredRetry, ''),
     'Message surface parameters, guards and action routes remain identical');
   const lifecycleChain = (source: string) => {
     const start = source.indexOf('.task(id: appModel.activeNativeLiveConversationID)');

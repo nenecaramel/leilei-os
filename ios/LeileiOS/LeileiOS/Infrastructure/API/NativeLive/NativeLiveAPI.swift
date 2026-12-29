@@ -598,63 +598,6 @@ extension LeileiAPIClient {
         return envelope.data
     }
 
-    func createNativeLiveExternalSessionRequest()
-        async throws -> NativeLiveExternalSessionRequestSnapshot {
-        let envelope: NativeLiveExternalSessionRequestEnvelope =
-            try await request(
-                path: "/api/v1/native-live/external-sessions/requests",
-                method: "POST",
-                authenticated: true
-            )
-        return envelope.data
-    }
-
-    func nativeLiveExternalSessionRequest(
-        requestID: String
-    ) async throws -> NativeLiveExternalSessionRequestSnapshot {
-        guard UUID(uuidString: requestID) != nil else {
-            throw LeileiAPIError.invalidResponse
-        }
-        let envelope: NativeLiveExternalSessionRequestEnvelope =
-            try await request(
-                path:
-                    "/api/v1/native-live/external-sessions/requests/"
-                    + requestID.lowercased(),
-                authenticated: true
-            )
-        return envelope.data
-    }
-
-    func createNativeLiveConversationFromClaudeSession(
-        requestID: String,
-        sourceSessionID: String,
-        title: String? = nil,
-        historySnapshot: NativeLiveConversationHistoryUpload? = nil
-    ) async throws -> NativeLiveConversationSummary {
-        guard UUID(uuidString: requestID) != nil,
-              !sourceSessionID.trimmingCharacters(
-                  in: .whitespacesAndNewlines
-              ).isEmpty else {
-            throw LeileiAPIError.invalidResponse
-        }
-        let body = try JSONEncoder().encode(
-            CreateNativeLiveConversationFromClaudeSessionBody(
-                requestID: requestID.lowercased(),
-                sourceSessionID: sourceSessionID,
-                title: title,
-                historySnapshot: historySnapshot
-            )
-        )
-        let envelope: NativeLiveConversationEnvelope = try await request(
-            path:
-                "/api/v1/native-live/conversations/from-claude-session",
-            method: "POST",
-            body: body,
-            authenticated: true
-        )
-        return envelope.data
-    }
-
     func nativeLiveConversationHistorySnapshot(
         conversationID: UUID
     ) async throws -> NativeLiveConversationHistorySnapshot {

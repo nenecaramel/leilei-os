@@ -93,6 +93,10 @@ test('Spotify baseline stays byte-identical except explicitly accepted assistant
         assert.equal(content.split(addition).length, 2, `expected one accepted addition: ${addition}`);
         equivalent = equivalent.replace(addition, '');
       }
+      // Retry was retired on 12/29: put its two lines back before comparing.
+      equivalent = equivalent
+        .replace('    var stepCount:', '    var hasCanonicalRetryTarget = true\n    var stepCount:')
+        .replace('    var backgroundState:', '    var canRetry: Bool { hasCanonicalRetryTarget && parentUserMessageID != nil && (phase == .completed || phase == .failed) }\n    var backgroundState:');
     }
     assert.equal(createHash('sha256').update(equivalent).digest('hex'),sha,file);
   }

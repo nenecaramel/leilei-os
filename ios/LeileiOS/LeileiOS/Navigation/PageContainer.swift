@@ -15,7 +15,6 @@ struct PageContainer: View {
     @State private var deleteErrorMessage: String?
     @State private var showingContext = false
     @State private var showingClaudeUsage = false
-    @State private var showingClaudeSessions = false
     @State private var showingTasks = false
     @State private var windowHomeInset: CGFloat?
 
@@ -74,12 +73,6 @@ struct PageContainer: View {
         }
         .sheet(isPresented: $showingClaudeUsage) {
             ClaudeUsageSheet(api: appModel.api)
-        }
-        .sheet(isPresented: $showingClaudeSessions) {
-            ClaudeSessionForkSheet {
-                onDraftCommitted()
-                onOpenConversation()
-            }
         }
         .alert(
             "Rename",
@@ -270,19 +263,6 @@ struct PageContainer: View {
         } label: {
             Label("Context", systemImage: "chart.bar")
         }
-
-        Button {
-            showingClaudeSessions = true
-        } label: {
-            Label(
-                "Fork Session",
-                systemImage: "arrow.triangle.branch"
-            )
-        }
-        .disabled(
-            !appModel.isAuthenticated
-                || appModel.chatSendState == .sending
-        )
 
         Button {
             guard appModel.activeNativeLiveConversationID != nil else {
