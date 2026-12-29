@@ -3,6 +3,9 @@ import SwiftUI
 struct ContextOverviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var appModel: AppModel
+    // Kept on this phone, so the same words are used until they are changed.
+    @AppStorage("nativeLive.compactInstructions")
+    private var compactInstructions = ""
     @State private var isCompacting = false
     @State private var compactError: String?
     @State private var hasLoadedRuntimeMetadata = false
@@ -14,6 +17,14 @@ struct ContextOverviewSheet: View {
 
 
                     Section("Manual Compact") {
+                        TextField(
+                            "What the summary should keep (optional)",
+                            text: $compactInstructions,
+                            axis: .vertical
+                        )
+                        .lineLimit(1...8)
+                        .disabled(isCompacting)
+
                         Button {
                             Task {
                                 await compactContext()
@@ -73,6 +84,7 @@ struct ContextOverviewSheet: View {
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .background(Color.settingsBackground)
             .navigationTitle("Context")
             .navigationBarTitleDisplayMode(.inline)
@@ -108,7 +120,8 @@ struct ContextOverviewSheet: View {
         do {
             let created =
                 try await appModel.api.createNativeLiveManualCompact(
-                    conversationID: conversationID
+                    conversationID: conversationID,
+                    instructions: compactInstructions
                 )
             let request = try await ContextCompactWait.finish(
                 created,

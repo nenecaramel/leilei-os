@@ -2,7 +2,10 @@ import type {
   RequestHandler,
   Response,
 } from "express";
-import { NativeLiveManualCompactError } from "../../domains/bridge/turn/native-live-manual-compact.js";
+import {
+  NATIVE_LIVE_COMPACT_INSTRUCTIONS_MAX,
+  NativeLiveManualCompactError,
+} from "../../domains/bridge/turn/native-live-manual-compact.js";
 import type { NativeLiveApiDependencies } from "./dependencies.js";
 import {
   requireWebUser,
@@ -26,10 +29,29 @@ export function createNativeLiveManualCompactHandler(
       });
       return;
     }
+    // Phones without the instructions field send no body.
+    const instructions: unknown = request.body?.instructions ?? null;
+    if (
+      instructions !== null
+      && (
+        typeof instructions !== "string"
+        || instructions.length > NATIVE_LIVE_COMPACT_INSTRUCTIONS_MAX
+      )
+    ) {
+      response.status(400).json({
+        success: false,
+        error: {
+          code: "INVALID_NATIVE_LIVE_COMPACT_INSTRUCTIONS",
+          message: `Compact instructions must be text of at most ${NATIVE_LIVE_COMPACT_INSTRUCTIONS_MAX} characters.`,
+        },
+      });
+      return;
+    }
     try {
       const compact = await dependencies.manualCompactService!.create({
         userId: request.webUserId!,
         conversationId,
+        instructions,
       });
       response.status(202).json({
         success: true,

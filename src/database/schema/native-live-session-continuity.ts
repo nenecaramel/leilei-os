@@ -50,6 +50,7 @@ export const nativeLiveManualCompactions = pgTable("native_live_manual_compactio
   sourceMessageId: uuid("source_message_id").notNull(),
   providerSessionId: text("provider_session_id").notNull(),
   effectiveWorkingDirectory: text("effective_working_directory"),
+  instructions: text("instructions"),
   status: varchar("status", { length: 32 }).default("pending").notNull(),
   reservedBy: uuid("reserved_by"),
   reservedAt: timestamp("reserved_at", { withTimezone: true }),

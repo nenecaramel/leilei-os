@@ -66,10 +66,10 @@ export class NativeLiveMacWorkingDirectoryRuntimePool implements NativeLiveWorki
     return runtime.readAccountUsage();
   }
 
-  async compactSession(sessionId: string, expectedWorkingDirectory: string | null, providerCheckpointId: string | null = null) {
+  async compactSession(sessionId: string, expectedWorkingDirectory: string | null, providerCheckpointId: string | null = null, instructions: string | null = null) {
     const { runtime } = await this.resolveWorkingDirectoryRuntime({ expectedWorkingDirectory });
     if (!runtime.compact) throw Object.assign(new Error("Native Live runtime does not expose compact."), { runtimeCode: "RUNTIME_UNAVAILABLE" });
-    const result = await runtime.compact(sessionId, null, providerCheckpointId);
+    const result = await runtime.compact(sessionId, null, providerCheckpointId, instructions);
     if (typeof result.providerSessionId !== "string" || !result.providerSessionId.trim()) {
       throw Object.assign(new Error("Compact did not return a provider session."), { runtimeCode: "COMPACT_FAILED" });
     }

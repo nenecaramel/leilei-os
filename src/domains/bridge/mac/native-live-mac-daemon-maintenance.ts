@@ -104,6 +104,7 @@ export async function runDaemonMaintenance(dependencies: {
                   compact.providerSessionId,
                   compact.effectiveWorkingDirectory,
                   compact.providerCheckpointId ?? null,
+                  compact.instructions ?? null,
                 );
             } catch (error) {
               try {

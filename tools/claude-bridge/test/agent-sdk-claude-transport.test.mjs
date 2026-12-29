@@ -494,6 +494,11 @@ test("compact uses a dedicated non-verbatim control path and returns lifecycle o
     },
   });
 
+  await transport.compact("provider-root", null, null, "  保留她的原话。\n别写技术细节。 ");
+  assert.equal(call.prompt, "/compact 保留她的原话。\n别写技术细节。");
+  await transport.compact("provider-root", null, null, "  ");
+  assert.equal(call.prompt, "/compact");
+  compactUsageCalls = 0;
   const result = await transport.compact("provider-root");
 
   assert.equal(compactUsageCalls, 2);

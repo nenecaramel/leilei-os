@@ -215,7 +215,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
     }, prompt, options);
   }
 
-  async compact(sessionId, execution = null, parentProviderCheckpointId = null) {
+  async compact(sessionId, execution = null, parentProviderCheckpointId = null, instructions = null) {
     const lifecycle = {
       preCompact: [],
       postCompact: [],
@@ -257,7 +257,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
       ],
     };
 
-    const result = await this.#run("/compact", {
+    const result = await this.#run(instructions?.trim() ? `/compact ${instructions.trim()}` : "/compact", {
       parentProviderCheckpointId,
       requireProviderCheckpoint: parentProviderCheckpointId !== null,
       mode: "resume",

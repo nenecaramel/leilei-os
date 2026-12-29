@@ -399,6 +399,7 @@ implements NativeLiveMacDaemonRelayClient {
           ? record.effectiveWorkingDirectory
           : null,
       ...(Object.hasOwn(record, "providerCheckpointId") ? { providerCheckpointId: typeof record.providerCheckpointId === "string" ? record.providerCheckpointId : null } : {}),
+      instructions: typeof record.instructions === "string" ? record.instructions : null,
     };
   }
 

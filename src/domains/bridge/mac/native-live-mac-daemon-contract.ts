@@ -368,6 +368,7 @@ export interface NativeLiveManualCompactExecutor {
     sessionId: string,
     expectedWorkingDirectory: string | null,
     providerCheckpointId?: string | null,
+    instructions?: string | null,
   ): Promise<{
     providerSessionId: string;
     providerCheckpointId?: string | null;

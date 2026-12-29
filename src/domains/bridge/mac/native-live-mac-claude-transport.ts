@@ -185,6 +185,7 @@ export type NativeLiveMacClaudeTransport =
       sessionId: string,
       execution?: NativeLiveExecutionSelection | null,
       parentProviderCheckpointId?: string | null,
+      instructions?: string | null,
     ): Promise<NativeLiveRuntimeResult & {
       contextUsage?: NativeLiveRuntimeContextUsage | null;
       compaction?: {

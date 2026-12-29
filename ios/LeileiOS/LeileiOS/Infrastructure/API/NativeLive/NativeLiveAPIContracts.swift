@@ -1,5 +1,11 @@
 import Foundation
 
+struct NativeLiveManualCompactRequestBody:
+    Encodable,
+    Sendable {
+    let instructions: String
+}
+
 struct NativeLiveManualCompactEnvelope:
     Decodable,
     Sendable {
