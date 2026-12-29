@@ -39,4 +39,8 @@ extension EnvironmentValues {
         get { self[IMessageWallpaperVisibleKey.self] }
         set { self[IMessageWallpaperVisibleKey.self] = newValue }
     }
+
+    // Tool, task and content cards are glass throughout the iMessage theme,
+    // with or without a wallpaper. Original keeps its flat fills.
+    var iMessageGlassCards: Bool { chatTheme == .iMessage }
 }

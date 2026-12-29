@@ -1,16 +1,16 @@
 import SwiftUI
 import Foundation
 
-// Same 11pt native regular glass as Tool and rich-content cards, only with
-// an iMessage wallpaper. Keep the existing 14pt Original gray panel verbatim.
+// Same 11pt native regular glass as Tool and rich-content cards, only in the
+// iMessage theme. Keep the existing 14pt Original gray panel verbatim.
 private struct NativeLiveInteractionCardBackground: ViewModifier {
-    @Environment(\.iMessageWallpaperVisible) private var iMessageWallpaperVisible
+    @Environment(\.iMessageGlassCards) private var iMessageGlassCards
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if iMessageWallpaperVisible {
+        if iMessageGlassCards {
             content
-                .foregroundStyle(Color(red: 0.17, green: 0.20, blue: 0.23))
+                .foregroundStyle(NativeLiveActivityGlassText.primaryColor)
                 .glassEffect(
                     .regular,
                     in: RoundedRectangle(cornerRadius: 11, style: .continuous)

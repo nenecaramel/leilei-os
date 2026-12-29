@@ -2,7 +2,7 @@ import SwiftUI
 import Foundation
 
 struct NativeLiveQuestionActivityRow: View {
-    @Environment(\.iMessageWallpaperVisible) private var iMessageWallpaperVisible
+    @Environment(\.iMessageGlassCards) private var iMessageGlassCards
     let question: NativeLiveTurnActivityProjection.QuestionActivity
     let onResolveInteraction:
         ((NativeLiveRuntimeInteractionSnapshot, [String: NativeLiveJSONValue]) async throws -> Void)?
@@ -19,17 +19,17 @@ struct NativeLiveQuestionActivityRow: View {
                         ? "checkmark.circle"
                         : question.statusLabel == "Cancelled" ? "xmark.circle" : "questionmark.circle")
                         .font(.system(size: 13))
-                        .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageWallpaperVisible))
+                        .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageGlassCards))
                     Text("Asked user")
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(NativeLiveActivityGlassText.primary(iMessageWallpaperVisible))
+                        .foregroundStyle(NativeLiveActivityGlassText.primary(iMessageGlassCards))
                     Spacer(minLength: 8)
                     Text(question.statusLabel)
                         .font(.caption)
-                        .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageWallpaperVisible))
+                        .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageGlassCards))
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(NativeLiveActivityGlassText.tertiary(iMessageWallpaperVisible))
+                        .foregroundStyle(NativeLiveActivityGlassText.tertiary(iMessageGlassCards))
                 }
                 .contentShape(Rectangle())
             }
@@ -45,7 +45,7 @@ struct NativeLiveQuestionActivityRow: View {
                 )
             }
         }
-        .padding(.horizontal, iMessageWallpaperVisible ? 0 : 5)
+        .padding(.horizontal, iMessageGlassCards ? 0 : 5)
         .sheet(isPresented: $isShowingDetails) {
             NativeLiveToolDetailSheet(
                 title: "Asked user",
@@ -60,7 +60,7 @@ struct NativeLiveQuestionActivityRow: View {
 }
 
 struct NativeLiveInteractionHistoryRow: View {
-    @Environment(\.iMessageWallpaperVisible) private var iMessageWallpaperVisible
+    @Environment(\.iMessageGlassCards) private var iMessageGlassCards
     let interaction: NativeLiveRuntimeInteractionSnapshot
     var presentation: NativeLiveInteractionHistoryPresentation = .standard
 
@@ -82,33 +82,33 @@ struct NativeLiveInteractionHistoryRow: View {
                             )
                 )
                 .font(.system(size: 12.5))
-                .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageWallpaperVisible))
+                .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageGlassCards))
 
                 Text(title)
                     .font(.system(
                         size: 13.5,
                         weight: .medium
                     ))
-                    .foregroundStyle(NativeLiveActivityGlassText.primary(iMessageWallpaperVisible))
+                    .foregroundStyle(NativeLiveActivityGlassText.primary(iMessageGlassCards))
                     .lineLimit(1)
 
                 Spacer(minLength: 8)
 
                 Text(statusLabel)
                     .font(.caption)
-                    .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageWallpaperVisible))
+                    .foregroundStyle(NativeLiveActivityGlassText.secondary(iMessageGlassCards))
 
                 Image(systemName: "chevron.right")
                     .font(.system(
                         size: 10.5,
                         weight: .semibold
                     ))
-                    .foregroundStyle(NativeLiveActivityGlassText.tertiary(iMessageWallpaperVisible))
+                    .foregroundStyle(NativeLiveActivityGlassText.tertiary(iMessageGlassCards))
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, iMessageWallpaperVisible ? 0 : 5)
+        .padding(.horizontal, iMessageGlassCards ? 0 : 5)
         .modifier(NativeLiveActivityGlassRow())
         .sheet(isPresented: $isShowingDetails) {
             NativeLiveToolDetailSheet(

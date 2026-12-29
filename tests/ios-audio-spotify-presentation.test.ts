@@ -94,7 +94,7 @@ test('presentation seams preserve ordinary cards, tool permission order, project
   const stableToolActivity=(source:string)=>source.slice(source.indexOf('struct NativeLiveToolActivityRow: View'),source.indexOf('enum NativeLiveToolCallState: Equatable'));
   assert.equal(stableToolActivity(tool),stableToolActivity(toolBaseline),
     'Tool permission order, provider result routing and async callback target are unchanged');
-  assert.match(tool,/\.modifier\(NativeLiveToolWallpaperGlass\(enabled: iMessageWallpaperVisible\)\)/);
+  assert.match(tool,/\.modifier\(NativeLiveToolGlass\(enabled: iMessageGlassCards\)\)/);
   assert.match(tool,/if enabled \{\s*content\.glassEffect\(/);
   assert.match(tool,/else \{\s*content\s*\}/);
   for(const label of ['Running','Done','Failed','No result']) assert.ok(tool.includes('"'+label+'"'),'Status label: '+label);

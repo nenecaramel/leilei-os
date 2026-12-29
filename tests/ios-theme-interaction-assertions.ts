@@ -9,8 +9,8 @@ export function assertInteractionThemePreservesOriginal(current: string, histori
   assert.ok(start > 0 && historical.includes(anchor), 'Interaction card boundary');
   const declaration = current.slice(0, start);
   assert.match(declaration, /private struct NativeLiveInteractionCardBackground: ViewModifier/);
-  assert.match(declaration, /@Environment\(\\\.iMessageWallpaperVisible\)/);
-  assert.match(declaration, /Color\(red: 0\.17, green: 0\.20, blue: 0\.23\)/);
+  assert.match(declaration, /@Environment\(\\\.iMessageGlassCards\)/);
+  assert.match(declaration, /\.foregroundStyle\(NativeLiveActivityGlassText\.primaryColor\)/);
   assert.match(declaration, /\.glassEffect\(\s*\.regular,\s*in: RoundedRectangle\(cornerRadius: 11, style: \.continuous\)/);
   assert.match(declaration, /Color\.primary\.opacity\(0\.055\)/);
   assert.match(declaration, /RoundedRectangle\(cornerRadius: 14, style: \.continuous\)/);

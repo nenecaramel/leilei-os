@@ -1,17 +1,11 @@
 import SwiftUI
 import Foundation
 
-// The same native Liquid Glass used by the iMessage composer, with dark
-// content on light glass. Independent of chat bubble tints and their sliders.
-private enum NativeLiveToolWallpaperStyle {
-    static let primary = Color(red: 0.17, green: 0.20, blue: 0.23)
-    static let secondary = Color.black.opacity(0.64)
-    static let tertiary = Color.black.opacity(0.48)
-}
-
-// No glass modifier or new background is applied outside wallpaper-backed
-// iMessage, so Original and plain iMessage retain their existing appearance.
-private struct NativeLiveToolWallpaperGlass: ViewModifier {
+// The same native Liquid Glass used by the iMessage composer.
+// Independent of chat bubble tints and their sliders.
+// No glass modifier or new background is applied outside the iMessage theme,
+// so Original retains its existing appearance.
+private struct NativeLiveToolGlass: ViewModifier {
     let enabled: Bool
 
     @ViewBuilder
@@ -80,7 +74,7 @@ enum NativeLiveToolCallState: Equatable {
 }
 
 struct NativeLiveToolCallCard: View {
-    @Environment(\.iMessageWallpaperVisible) private var iMessageWallpaperVisible
+    @Environment(\.iMessageGlassCards) private var iMessageGlassCards
     let toolName: String
     let detail: String?
     var resultDetail: String? = nil
@@ -96,10 +90,10 @@ struct NativeLiveToolCallCard: View {
             HStack(spacing: 8) {
                 switch state {
                 case .running:
-                    if iMessageWallpaperVisible {
+                    if iMessageGlassCards {
                         ProgressView()
                             .controlSize(.small)
-                            .tint(NativeLiveToolWallpaperStyle.primary)
+                            .tint(NativeLiveActivityGlassText.primaryColor)
                     } else {
                         ProgressView()
                             .controlSize(.small)
@@ -108,24 +102,24 @@ struct NativeLiveToolCallCard: View {
                     Image(systemName: "checkmark.circle")
                         .font(.system(size: 13))
                         .foregroundStyle(
-                        iMessageWallpaperVisible
-                            ? AnyShapeStyle(NativeLiveToolWallpaperStyle.secondary)
+                        iMessageGlassCards
+                            ? AnyShapeStyle(NativeLiveActivityGlassText.secondaryColor)
                             : AnyShapeStyle(HierarchicalShapeStyle.secondary)
                     )
                 case .failed:
                     Image(systemName: "exclamationmark.circle")
                         .font(.system(size: 13))
                         .foregroundStyle(
-                        iMessageWallpaperVisible
-                            ? AnyShapeStyle(NativeLiveToolWallpaperStyle.secondary)
+                        iMessageGlassCards
+                            ? AnyShapeStyle(NativeLiveActivityGlassText.secondaryColor)
                             : AnyShapeStyle(HierarchicalShapeStyle.secondary)
                     )
                 case .unknown:
                     Image(systemName: "circle")
                         .font(.system(size: 11))
                         .foregroundStyle(
-                        iMessageWallpaperVisible
-                            ? AnyShapeStyle(NativeLiveToolWallpaperStyle.secondary)
+                        iMessageGlassCards
+                            ? AnyShapeStyle(NativeLiveActivityGlassText.secondaryColor)
                             : AnyShapeStyle(HierarchicalShapeStyle.secondary)
                     )
                 }
@@ -133,8 +127,8 @@ struct NativeLiveToolCallCard: View {
                 Text(nativeLiveToolDisplayName(toolName))
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(
-                        iMessageWallpaperVisible
-                            ? AnyShapeStyle(NativeLiveToolWallpaperStyle.primary)
+                        iMessageGlassCards
+                            ? AnyShapeStyle(NativeLiveActivityGlassText.primaryColor)
                             : AnyShapeStyle(HierarchicalShapeStyle.primary)
                     )
                     .lineLimit(1)
@@ -144,8 +138,8 @@ struct NativeLiveToolCallCard: View {
                 Text(stateLabel)
                     .font(.caption)
                     .foregroundStyle(
-                        iMessageWallpaperVisible
-                            ? AnyShapeStyle(NativeLiveToolWallpaperStyle.secondary)
+                        iMessageGlassCards
+                            ? AnyShapeStyle(NativeLiveActivityGlassText.secondaryColor)
                             : AnyShapeStyle(HierarchicalShapeStyle.secondary)
                     )
 
@@ -155,8 +149,8 @@ struct NativeLiveToolCallCard: View {
                         weight: .semibold
                     ))
                     .foregroundStyle(
-                        iMessageWallpaperVisible
-                            ? AnyShapeStyle(NativeLiveToolWallpaperStyle.tertiary)
+                        iMessageGlassCards
+                            ? AnyShapeStyle(NativeLiveActivityGlassText.tertiaryColor)
                             : AnyShapeStyle(HierarchicalShapeStyle.tertiary)
                     )
             }
@@ -166,14 +160,14 @@ struct NativeLiveToolCallCard: View {
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .background(
-            iMessageWallpaperVisible ? Color.clear : Color.primary.opacity(0.045),
+            iMessageGlassCards ? Color.clear : Color.primary.opacity(0.045),
             in: RoundedRectangle(
                 cornerRadius: 11,
                 style: .continuous
             )
         )
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(NativeLiveToolWallpaperGlass(enabled: iMessageWallpaperVisible))
+        .modifier(NativeLiveToolGlass(enabled: iMessageGlassCards))
         .sheet(isPresented: $isShowingDetails) {
             NativeLiveToolDetailSheet(
                 title: nativeLiveToolDisplayName(toolName),
@@ -205,7 +199,7 @@ struct NativeLiveToolCallCard: View {
 }
 
 struct NativeLiveToolResultCard: View {
-    @Environment(\.iMessageWallpaperVisible) private var iMessageWallpaperVisible
+    @Environment(\.iMessageGlassCards) private var iMessageGlassCards
     let isError: Bool
     let detail: String?
 
@@ -224,8 +218,8 @@ struct NativeLiveToolResultCard: View {
                 )
                 .font(.system(size: 13))
                 .foregroundStyle(
-                        iMessageWallpaperVisible
-                            ? AnyShapeStyle(NativeLiveToolWallpaperStyle.secondary)
+                        iMessageGlassCards
+                            ? AnyShapeStyle(NativeLiveActivityGlassText.secondaryColor)
                             : AnyShapeStyle(HierarchicalShapeStyle.secondary)
                     )
 
@@ -235,8 +229,8 @@ struct NativeLiveToolResultCard: View {
                         weight: .medium
                     ))
                     .foregroundStyle(
-                        iMessageWallpaperVisible
-                            ? AnyShapeStyle(NativeLiveToolWallpaperStyle.secondary)
+                        iMessageGlassCards
+                            ? AnyShapeStyle(NativeLiveActivityGlassText.secondaryColor)
                             : AnyShapeStyle(HierarchicalShapeStyle.secondary)
                     )
 
@@ -248,8 +242,8 @@ struct NativeLiveToolResultCard: View {
                         weight: .semibold
                     ))
                     .foregroundStyle(
-                        iMessageWallpaperVisible
-                            ? AnyShapeStyle(NativeLiveToolWallpaperStyle.tertiary)
+                        iMessageGlassCards
+                            ? AnyShapeStyle(NativeLiveActivityGlassText.tertiaryColor)
                             : AnyShapeStyle(HierarchicalShapeStyle.tertiary)
                     )
             }
@@ -258,7 +252,7 @@ struct NativeLiveToolResultCard: View {
         .buttonStyle(.plain)
         .padding(.leading, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(NativeLiveToolWallpaperGlass(enabled: iMessageWallpaperVisible))
+        .modifier(NativeLiveToolGlass(enabled: iMessageGlassCards))
         .sheet(isPresented: $isShowingDetails) {
             NativeLiveToolDetailSheet(
                 title: isError ? "Tool failed" : "Tool result",

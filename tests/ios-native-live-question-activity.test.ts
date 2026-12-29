@@ -30,7 +30,7 @@ test("question presentation preserves the interactive card and uses Question / R
 });
 
 
-test("pending permission and question cards share wallpaper-only native glass without changing their actions", () => {
+test("pending permission and question cards share the iMessage glass without changing their actions", () => {
   const source = fs.readFileSync(surface + "NativeLiveInteractions.swift", "utf8");
   const originalPanel = source.slice(
     source.indexOf("private struct NativeLiveInteractionCardBackground: ViewModifier"),
@@ -42,9 +42,9 @@ test("pending permission and question cards share wallpaper-only native glass wi
   );
   const question = source.slice(source.indexOf("struct NativeLiveQuestionInteractionCard: View"));
 
-  // Wallpaper-backed iMessage switches panel treatment; appearance is free.
-  assert.match(originalPanel, /@Environment\(\\\.iMessageWallpaperVisible\) private var iMessageWallpaperVisible/);
-  assert.match(originalPanel, /if iMessageWallpaperVisible \{/);
+  // The iMessage theme switches panel treatment; appearance is free.
+  assert.match(originalPanel, /@Environment\(\\\.iMessageGlassCards\) private var iMessageGlassCards/);
+  assert.match(originalPanel, /if iMessageGlassCards \{/);
   for (const card of [permission, question]) {
     assert.match(card, /\.modifier\(NativeLiveInteractionCardBackground\(\)\)/);
     assert.match(card, /\.disabled\(isSubmitting\)/);
@@ -61,16 +61,16 @@ test("pending permission and question cards share wallpaper-only native glass wi
 });
 
 
-test("wallpaper iMessage task subrows share Tool-list glass while non-wallpaper layouts and actions remain unchanged", () => {
+test("iMessage task subrows share Tool-list glass while Original layouts and actions remain unchanged", () => {
   const task = fs.readFileSync(surface + "NativeLiveTaskActivity.swift", "utf8");
   const history = fs.readFileSync(surface + "NativeLiveRuntimeInteractions.swift", "utf8");
   const activity = fs.readFileSync(surface + "NativeLiveRuntimeActivity.swift", "utf8");
   const tool = fs.readFileSync(surface + "NativeLiveToolActivity.swift", "utf8");
 
-  // One wallpaper-only row treatment, matching Tool rows.
+  // One iMessage-only row treatment, matching Tool rows.
   assert.match(task, /struct NativeLiveActivityGlassRow: ViewModifier/);
-  assert.match(task, /@Environment\(\\\.iMessageWallpaperVisible\) private var iMessageWallpaperVisible/);
-  assert.match(task, /if iMessageWallpaperVisible \{\s*content/);
+  assert.match(task, /@Environment\(\\\.iMessageGlassCards\) private var iMessageGlassCards/);
+  assert.match(task, /if iMessageGlassCards \{\s*content/);
   assert.match(task, /else \{\s*content\s*\}/);
 
   // Exactly three surfaces in the task file: lifecycle, parent task header,
@@ -90,16 +90,16 @@ test("wallpaper iMessage task subrows share Tool-list glass while non-wallpaper 
   assert.match(history, /NativeLiveToolDetailSheet\(/);
   assert.match(activity, /NativeLiveLifecycleActivityRow\(/);
 
-  // Every textual level goes through the wallpaper-aware palette helper.
+  // Every textual level goes through the theme-aware palette helper.
   for (const kind of ["primary", "secondary", "tertiary"]) {
     assert.ok(task.includes("static func " + kind + "(_ enabled: Bool)"), kind);
   }
   for (const item of [task, history]) {
-    assert.match(item, /NativeLiveActivityGlassText\.primary\(iMessageWallpaperVisible\)/);
-    assert.match(item, /NativeLiveActivityGlassText\.secondary\(iMessageWallpaperVisible\)/);
-    assert.match(item, /NativeLiveActivityGlassText\.tertiary\(iMessageWallpaperVisible\)/);
+    assert.match(item, /NativeLiveActivityGlassText\.primary\(iMessageGlassCards\)/);
+    assert.match(item, /NativeLiveActivityGlassText\.secondary\(iMessageGlassCards\)/);
+    assert.match(item, /NativeLiveActivityGlassText\.tertiary\(iMessageGlassCards\)/);
   }
-  assert.match(task, /if iMessageWallpaperVisible \{\s*ProgressView\(\)\s*\.controlSize\(\.mini\)\s*\.tint\(NativeLiveActivityGlassText\.primaryColor\)/);
+  assert.match(task, /if iMessageGlassCards \{\s*ProgressView\(\)\s*\.controlSize\(\.mini\)\s*\.tint\(NativeLiveActivityGlassText\.primaryColor\)/);
   // Preserve existing depth nesting and original resource/detail actions.
   assert.match(task, /min\(max\(task\.spawnDepth \?\? 0, 0\), 4\)/);
   assert.match(task, /isShowingResources = true/);
