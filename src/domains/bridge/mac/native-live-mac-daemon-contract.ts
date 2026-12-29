@@ -27,6 +27,10 @@ import type {
   NativeLiveManualCompactSuccess,
 } from "../turn/native-live-manual-compact.js";
 
+import type {
+  ClaudeAccountUsageWindow,
+} from "../../runtime/shared/claude-account-usage.js";
+
 export type NativeLiveDaemonLeaseState = "acquired" | "renewed" | "busy";
 
 export type NativeLiveDaemonReservation = {
@@ -58,6 +62,8 @@ export type NativeLiveResultSubmissionReceipt = {
 export type NativeLiveDaemonRunOutcome =
   | { outcome: "result_recovery_required"; reservationId: string; conversationId: string; code: "RESERVATION_CONFLICT" }
   | { outcome: "idle" }
+  | { outcome: "claude_usage_refreshed"; reservationId: string }
+  | { outcome: "claude_usage_refresh_failed"; reservationId: string; code: string }
   | { outcome: "busy" }
   | {
       outcome: "semantic_completed";
@@ -140,6 +146,19 @@ export interface NativeLiveMacDaemonRelayClient {
       kind: "image" | "file";
     };
   }>;
+
+  reserveClaudeUsage?(input: {
+    listenerInstanceId: string;
+    dispatchTarget: "claude_code";
+  }): Promise<{ reservationId: string } | null>;
+
+  submitClaudeUsageResult?(input: {
+    listenerInstanceId: string;
+    reservationId: string;
+    outcome:
+      | { status: "success"; windows: ClaudeAccountUsageWindow[] }
+      | { status: "failure"; failureCode: string };
+  }): Promise<void>;
 
   reserveExternalSessions?(input: {
     listenerInstanceId: string;
@@ -325,6 +344,10 @@ export interface NativeLivePreparedCommandExecutor {
 export interface NativeLiveDaemonIdleOpportunity {
   // Scheduling results are intentionally ignored; completion is still awaited.
   offer(): void | Promise<unknown>;
+}
+
+export interface NativeLiveClaudeUsageExecutor {
+  readClaudeUsage(): Promise<ClaudeAccountUsageWindow[]>;
 }
 
 export interface NativeLiveExternalSessionExecutor {

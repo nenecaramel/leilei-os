@@ -1,3 +1,4 @@
+import type { ClaudeAccountUsageWindow } from "../../runtime/shared/claude-account-usage.js";
 import type { NativeLiveMacOutputAttachmentCollector, NativeLiveMacOutputAttachmentReceipt } from "./native-live-mac-output-attachment-collector.js";
 import { isAbsolute } from "node:path";
 import type { EventEmitter } from "node:events";
@@ -156,6 +157,7 @@ export type NativeLiveMacClaudeTransport =
     openPersistentSession?(options: NativeLiveMacPersistentSessionOptions): Promise<NativeLiveMacPersistentSession>;
     abort(reason?: Error): void;
     deleteSession(sessionId: string): Promise<void>;
+    readAccountUsage?(): Promise<ClaudeAccountUsageWindow[]>;
     listSessions?(input?: {
       allDirectories?: boolean;
       limit?: number;

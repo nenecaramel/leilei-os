@@ -7,6 +7,7 @@ import type {
   NativeLiveMacDaemonRelayClient,
   NativeLivePreparedCommandExecutor,
   NativeLiveDaemonIdleOpportunity,
+  NativeLiveClaudeUsageExecutor,
   NativeLiveExternalSessionExecutor,
   NativeLiveManualCompactExecutor,
   NativeLiveProviderSessionCleanupExecutor,
@@ -58,6 +59,7 @@ export class NativeLiveMacDaemonLoop {
     private readonly resultOutbox: NativeLiveMacResultOutbox | null = null,
     private readonly persistentExecutor: (Pick<NativeLiveMacPersistentExecutor, "canRoute" | "execute" | "retire"> & Partial<Pick<NativeLiveMacPersistentExecutor, "assertAccepting" | "canFallBackForFailedInputs" | "retireSession" | "shouldDeferWake" | "suspend" | "recoverTerminal">>) | null = null,
     private readonly backgroundResults: { flush(): Promise<number> } | null = null,
+    private readonly claudeUsageExecutor: NativeLiveClaudeUsageExecutor | null = null,
   ) {}
 
   async runOnce(): Promise<NativeLiveDaemonRunOutcome> {
@@ -188,6 +190,7 @@ export class NativeLiveMacDaemonLoop {
 
         const maintenance = await runDaemonMaintenance({
           listenerInstanceId: this.listenerInstanceId, relay: this.relay,
+          claudeUsageExecutor: this.claudeUsageExecutor,
           externalSessionExecutor: this.externalSessionExecutor, manualCompactExecutor: this.manualCompactExecutor,
           providerSessionCleanupExecutor: this.providerSessionCleanupExecutor,
           persistentExecutor: this.persistentExecutor,

@@ -9,6 +9,16 @@ extension LeileiAPIClient {
         return envelope.data
     }
 
+    // Asks the Mac for the current numbers; falls back to the saved snapshot.
+    func refreshSystemClaudeUsage() async throws -> SystemClaudeUsageSnapshot? {
+        let envelope: SystemClaudeUsageEnvelope = try await request(
+            path: "/api/v1/system/claude-usage/refresh",
+            method: "POST",
+            authenticated: true
+        )
+        return envelope.data
+    }
+
     func systemConnections() async throws -> SystemConnectionsSnapshot {
         let envelope: SystemConnectionsEnvelope = try await request(
             path: "/api/v1/system/connections",

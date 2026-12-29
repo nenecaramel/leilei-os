@@ -34,6 +34,10 @@ import {
   completeInternalAttachmentUploadHandler,
   createInternalAttachmentDownloadSlotHandler,
 } from "./attachments.js";
+import {
+  reserveClaudeUsageHandler,
+  submitClaudeUsageResultHandler,
+} from "./claude-usage.js";
 import { appendRuntimeEventBatchHandler } from "./runtime-events.js";
 import {
   createRuntimeInteractionHandler,
@@ -109,6 +113,16 @@ export function createNativeLiveRelayInternalRouter(
     router.post(
       "/external-sessions/reservations/:reservationId/result",
       submitExternalSessionsResultHandler(dependencies),
+    );
+  }
+  if (dependencies.claudeUsageRefreshService) {
+    router.post(
+      "/claude-usage/reserve",
+      reserveClaudeUsageHandler(dependencies),
+    );
+    router.post(
+      "/claude-usage/reservations/:reservationId/result",
+      submitClaudeUsageResultHandler(dependencies),
     );
   }
   if (dependencies.attachmentService) {

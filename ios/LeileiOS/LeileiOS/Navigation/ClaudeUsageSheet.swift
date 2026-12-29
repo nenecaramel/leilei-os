@@ -107,7 +107,7 @@ struct ClaudeUsageSheet: View {
                     )
                 } footer: {
                     Text(
-                        "Updated from Claude runtime events. Opening this sheet does not consume usage."
+                        "Opening or refreshing asks your Mac for the current numbers, without using any. If the Mac cannot answer, the last saved numbers stay."
                     )
                 }
             }
@@ -120,10 +120,14 @@ struct ClaudeUsageSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button {
                         Task {
-                            await load()
+                            await refresh()
                         }
                     } label: {
-                        Image(systemName: "arrow.clockwise")
+                        if isLoading {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                        }
                     }
                     .disabled(isLoading)
                     .accessibilityLabel("Refresh Claude usage")
@@ -136,7 +140,9 @@ struct ClaudeUsageSheet: View {
                 }
             }
             .task {
+                // Saved numbers appear at once; the Mac takes a few seconds.
                 await load()
+                await refresh()
             }
         }
     }
@@ -155,6 +161,18 @@ struct ClaudeUsageSheet: View {
         }
     }
 
+    @MainActor
+    private func refresh() async {
+        isLoading = true
+        defer { isLoading = false }
+
+        guard let latest = try? await api.refreshSystemClaudeUsage() else {
+            return
+        }
+        snapshot = latest
+        hasLoadedSnapshot = true
+    }
+
     private func windowTitle(_ kind: String) -> String {
         switch kind {
         case "five_hour", "fiveHour", "5h":
@@ -165,6 +183,10 @@ struct ClaudeUsageSheet: View {
             return "7-day · Opus"
         case "seven_day_sonnet":
             return "7-day · Sonnet"
+        case let kind where kind.hasPrefix("seven_day_"):
+            return "7-day · " + kind.dropFirst("seven_day_".count)
+                .replacingOccurrences(of: "_", with: " ")
+                .capitalized
         default:
             return kind
                 .replacingOccurrences(of: "_", with: " ")

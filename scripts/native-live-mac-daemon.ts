@@ -221,6 +221,7 @@ const loop = new NativeLiveMacDaemonLoop(
     createHash("sha256").update(JSON.stringify([relayBaseUrl, relayToken])).digest("hex"))),
   persistentRuntime.executor,
   { flush: () => stopping ? Promise.resolve(0) : persistentRuntime.backgroundResults.flush() },
+  workingDirectoryRuntimePool,
 );
 
 let stopping = false;

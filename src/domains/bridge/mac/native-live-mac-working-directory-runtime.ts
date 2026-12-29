@@ -60,6 +60,12 @@ export class NativeLiveMacWorkingDirectoryRuntimePool implements NativeLiveWorki
     return sessions.sort((a,b) => (b.lastModified ?? 0) - (a.lastModified ?? 0)).filter((session, index, all) => all.findIndex(candidate => candidate.sessionId === session.sessionId) === index);
   }
 
+  async readClaudeUsage() {
+    const { runtime } = await this.resolveWorkingDirectoryRuntime({ expectedWorkingDirectory: null });
+    if (!runtime.readAccountUsage) throw Object.assign(new Error("Native Live runtime does not expose account usage."), { runtimeCode: "RUNTIME_UNAVAILABLE" });
+    return runtime.readAccountUsage();
+  }
+
   async compactSession(sessionId: string, expectedWorkingDirectory: string | null, providerCheckpointId: string | null = null) {
     const { runtime } = await this.resolveWorkingDirectoryRuntime({ expectedWorkingDirectory });
     if (!runtime.compact) throw Object.assign(new Error("Native Live runtime does not expose compact."), { runtimeCode: "RUNTIME_UNAVAILABLE" });
