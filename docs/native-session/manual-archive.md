@@ -15,7 +15,7 @@ archive anything, regardless of an old `AUTO_APPLY` flag.
   a fork's tool output still stored under an older Session's directory). Only the
   folder stays, in place; that Session's transcript can be archived unless
   something else keeps it. A folder left this way is not archived later.
-- Sessions modified within the five-minute grace period, or whose native
+- Sessions modified within the one-minute grace period, or whose native
   peer is open/unknown. An outstanding background result, including a `blocked`
   quarantine receipt, pins the exact native provider Session and its verified
   physical file dependencies; unrelated, fully verified old Sessions may still

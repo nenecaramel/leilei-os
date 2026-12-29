@@ -47,10 +47,10 @@ test('plan keeps windows, referenced, recent and needed sources; archives only r
   } finally { await rm(f.dir, { recursive: true, force: true }); }
 });
 
-test('both archive modes protect files modified within five minutes and release older ones', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'native-archive-five-minutes-'));
+test('both archive modes protect files modified within one minute and release older ones', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'native-archive-one-minute-'));
   try {
-    for (const [index, ageMinutes] of [4, 5, 6].entries()) {
+    for (const [index, ageMinutes] of [0.5, 1, 2].entries()) {
       const sessionId = id(index + 1);
       const userId = id(index * 2 + 101), assistantId = id(index * 2 + 102);
       await write(dir, sessionId, [
@@ -62,9 +62,9 @@ test('both archive modes protect files modified within five minutes and release 
     }
     for (const historyMode of ['complete', 'continuation']) {
       const plan = await planNativeTranscriptArchive({ projectDirectory:dir, historyMode, now:NOW });
-      assert.deepEqual(plan.keep.map(item => item.sessionId), [id(1)], `${historyMode}: four-minute file remains protected`);
+      assert.deepEqual(plan.keep.map(item => item.sessionId), [id(1)], `${historyMode}: half-minute file remains protected`);
       assert.ok(plan.keep[0].reasons.includes('recent'));
-      assert.deepEqual(plan.archive, [id(2), id(3)], `${historyMode}: five- and six-minute files are eligible`);
+      assert.deepEqual(plan.archive, [id(2), id(3)], `${historyMode}: one- and two-minute files are eligible`);
     }
   } finally { await rm(dir, { recursive:true, force:true }); }
 });
