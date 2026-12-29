@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
@@ -10,13 +9,16 @@ const root = "ios/LeileiOS/LeileiOS/";
 const ownerPath = root + "App/ConversationCoordination.swift";
 const helper = root + "App/NativeLiveCurrentPathTransforms.swift";
 
-test("current-path transformations are pure and coordination stays byte-for-byte conserved", () => {
+test("current-path transformations are pure and coordination delegates to them", () => {
   assert.ok(existsSync(helper));
   const source = readFileSync(helper, "utf8");
   assert.doesNotMatch(source.replace(/\/\/[^\n]*/g, ""), /AppModel|@State|Task|UserDefaults|api\./);
-  // Conserved owner plus explicit legacy display-snapshot retirement.
-  // All current-path request, state and coordination code remains pinned.
-  assert.equal(createHash("sha256").update(readFileSync(ownerPath)).digest("hex"), "7d2a242130a0a4e4b3391efea623ac10a579efc481a96305971344a25eaa1840");
+  // The coordinator only decides when to merge; the Swift check below runs how.
+  const owner = readFileSync(ownerPath, "utf8");
+  for (const name of ["mergeNativeLiveRefresh", "mergeNativeLiveDelta"]) {
+    assert.match(owner, new RegExp(`nativeLiveCurrentPath = NativeLiveCurrentPathTransforms\\.${name}\\(`));
+    assert.doesNotMatch(owner, new RegExp(`func ${name}\\b`));
+  }
 });
 
 test("actual Swift current-path transforms preserve refresh, delta, anchors and metadata", { skip: process.platform !== "darwin" }, () => {

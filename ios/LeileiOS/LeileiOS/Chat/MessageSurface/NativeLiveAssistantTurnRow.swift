@@ -6,17 +6,10 @@ struct NativeLiveAssistantTurnRow: View {
     @Environment(\.chatTheme) private var chatTheme
     let turn: NativeLiveAssistantTurnPresentation
     let isCurrentHead: Bool
-    let isTurnInFlight: Bool
     let isCopied: Bool
     let onCopyMessage: (String) -> Void
-    let onRetryMessage: (String) -> Void
     let onResolveInteraction: (NativeLiveRuntimeInteractionSnapshot,[String:NativeLiveJSONValue]) async throws -> Void
     var body: some View { content }
-
-    private var retryAction: (() -> Void)? {
-        guard turn.canRetry, let userID = turn.parentUserMessageID else { return nil }
-        return { onRetryMessage(userID) }
-    }
 
     private var content: some View {
         VStack(alignment:.leading,spacing:ChatPresentationLayout.assistantSpacing) {
@@ -42,9 +35,7 @@ struct NativeLiveAssistantTurnRow: View {
                     presentation: turn.bodyPresentation,
                     side: .incoming,
                     timestamp: turn.visibleTimestamp.map { MessageTimestampFormatter.string(from: $0) },
-                    onCopy: onCopyMessage,
-                    onRetry: retryAction,
-                    isRetryDisabled: isTurnInFlight
+                    onCopy: onCopyMessage
                 )
                 .textSelection(.enabled)
             } else {
@@ -52,8 +43,7 @@ struct NativeLiveAssistantTurnRow: View {
             }
             MindWriteIndicator(items:mindWrites)
             if chatTheme == .original {
-                nativeLiveAssistantActions(turn:turn,isTurnInFlight:isTurnInFlight,isCopied:isCopied,
-                    onCopyMessage:onCopyMessage,onRetryMessage:onRetryMessage)
+                nativeLiveAssistantActions(turn:turn,isCopied:isCopied,onCopyMessage:onCopyMessage)
             }
         }
         .frame(maxWidth:.infinity,alignment:.leading)

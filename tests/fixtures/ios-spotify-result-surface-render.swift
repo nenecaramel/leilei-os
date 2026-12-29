@@ -1,6 +1,9 @@
 import SwiftUI
 import UIKit
 
+// Retry was retired on 12/29. Pinned baselines still ask for it: always hidden.
+extension NativeLiveAssistantTurnPresentation { var canRetry: Bool { false } }
+
 struct SpotifyFrames: PreferenceKey {
  static var defaultValue:[String:CGRect]=[:]
  static func reduce(value:inout [String:CGRect],nextValue:()->[String:CGRect]) {value.merge(nextValue()) {_,new in new}}
@@ -48,7 +51,7 @@ extension View {
   let turn=turn(name),store=SpotifyFrameStore()
   let content:AnyView
   switch version {
-  case .current: content=AnyView(NativeLiveAssistantTurnRow(turn:turn,isCurrentHead:false,isTurnInFlight:false,isCopied:false,onCopyMessage:{_ in},onRetryMessage:{_ in},onResolveInteraction:{_,_ in}))
+  case .current: content=AnyView(NativeLiveAssistantTurnRow(turn:turn,isCurrentHead:false,isCopied:false,onCopyMessage:{_ in},onResolveInteraction:{_,_ in}))
   case .noSpotifyBaseline: content=AnyView(BaselineAssistantTurnRow(turn:turn,isCurrentHead:false,isTurnInFlight:false,isCopied:false,onCopyMessage:{_ in},onRetryMessage:{_ in},onResolveInteraction:{_,_ in}))
   case .historicalSpotify: content=AnyView(HistoricalSpotifyAssistantTurnRow(turn:turn,isCurrentHead:false,isTurnInFlight:false,isCopied:false,onCopyMessage:{_ in},onRetryMessage:{_ in},onResolveInteraction:{_,_ in}))
   }

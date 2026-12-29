@@ -90,9 +90,6 @@ struct ChatView: View {
                     onLoadOlder: {
                         await appModel.loadOlderNativeLiveMessages()
                     },
-                    onRetryMessage: { targetUserMessageID in
-                        retryMessage(targetUserMessageID)
-                    },
                     onEditMessage: { message in
                         beginEditing(message)
                     },

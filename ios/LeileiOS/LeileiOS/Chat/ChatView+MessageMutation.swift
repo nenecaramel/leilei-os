@@ -6,36 +6,6 @@ struct NativeLiveEditDraft {
 }
 
 extension ChatView {
-    func retryMessage(
-        _ targetUserMessageID: String
-    ) {
-        guard pendingOperation == nil,
-              appModel.chatSendState != .sending else {
-            return
-        }
-
-        pendingOperation = NativeLivePendingOperation(
-            kind: .retry(
-                targetUserMessageID: targetUserMessageID
-            ),
-            baselineSyncToken:
-                appModel.nativeLiveCurrentPath?.syncToken
-        )
-
-        Task { @MainActor in
-            do {
-                try await appModel.retryNativeLiveMessage(
-                    targetUserMessageID: targetUserMessageID,
-                    execution: executionSelection,
-                    presentationOperation: pendingOperation
-                )
-            } catch {
-            }
-
-            pendingOperation = nil
-        }
-    }
-
     func beginEditing(
         _ message: NativeLiveCurrentPathMessage
     ) {

@@ -153,22 +153,11 @@ test("Conversations keeps the reachable View all page but splits support surface
     conversations,
     /struct ConversationCreateSheet/,
   );
-  assert.doesNotMatch(
-    conversations,
-    /struct ClaudeSessionForkSheet/,
-  );
 
   assert.equal(
     existsSync(
       pagesRoot
         + "Conversations/ConversationList.swift",
-    ),
-    true,
-  );
-  assert.equal(
-    existsSync(
-      pagesRoot
-        + "Conversations/ClaudeSessionForkSheet.swift",
     ),
     true,
   );
@@ -180,9 +169,5 @@ test("Conversations keeps the reachable View all page but splits support surface
   assert.match(
     pageContainer,
     /case \.conversations:[\s\S]*ConversationsView\(/,
-  );
-  assert.match(
-    pageContainer,
-    /ClaudeSessionForkSheet/,
   );
 });

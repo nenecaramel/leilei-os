@@ -12,8 +12,10 @@ const withoutRetiredAlbum=(s:string)=>s
  .replace('AlbumSaveIndicator(count:turn.parentUserMessageID.flatMap { appModel.albumSavesByUserMessageID[$0]?.total } ?? 0)', '')
  .replace('if let user = turn.parentUserMessageID { await appModel.refreshAlbumSaves(userMessageID:user,force:isCurrentHead) }', '');
 // Only approved footer timestamp and action-glyph styling are excluded from historical
-// callback conservation. Copy/retry targets, order and disabled remain exact.
+// callback conservation. The copy target and order remain exact.
 const withoutFooterTimestamp=(s:string)=>s.replaceAll('height:ChatPresentationLayout.actionDiameter,alignment:.leading)', 'height:ChatPresentationLayout.actionDiameter)').replaceAll('.font(.system(size:14,weight:.light))', '').replace('.rotationEffect(.degrees(20))', '').replace('.rotationEffect(.degrees(isCopied ? 0 : 180))', '').replace(/\n        if let timestamp = turn\.(?:timestamp|visibleTimestamp) \{[\s\S]*?\n        \}/, '');
+// The owner retired Retry on 12/29: drop only that button from the old footer.
+const withoutRetiredRetry=(s:string)=>{const t=s.replace(/ *if turn\.canRetry, let user = turn\.parentUserMessageID \{\n[^\n]*\n *\}\n/,'');assert.notEqual(t,s,'Pinned retry button changed');return t;};
 const compact=(s:string)=>s.replace(/\s/g,'');
 function block(s:string,marker:string) {
  const start=s.indexOf(marker);assert.notEqual(start,-1,marker);const open=s.indexOf('{',start);let depth=1,end=open+1;
@@ -68,22 +70,22 @@ test('Assistant organization conserves activity bindings, refresh owner, indicat
  equal(block(current,'.task(id:turn.canonicalMessageID)'),withoutRetiredAlbum(block(baseline,'.task(id:turn.canonicalMessageID)')), 'Mind refresh order/head/IDs');
  equal(block(current,'private var mindWrites:'),block(baseline,'private var mindWrites:'),'Mind lookup');
  // 2e6505e0 hides the footer while generating; pin the accepted footer itself
- // before comparing the unchanged copy/retry actions against their old bodies.
+ // before comparing the unchanged copy action against its old body.
  const footer=read('NativeLiveAssistantActions.swift');
  equal(block(footer,'if let timestamp = turn.visibleTimestamp'),
    'Text(MessageTimestampFormatter.string(from:timestamp)).font(.system(size:12)).tracking(0.12).foregroundStyle(.secondary)',
    'Accepted generation-aware footer timestamp');
  assert.doesNotMatch(footer,/if let timestamp = turn\.timestamp/);
  const rawAction=withoutFooterTimestamp(footer);
- const action=process.env.ROWS_CALLBACK_NEGATIVE ? rawAction.replace('onRetryMessage(user)','onRetryMessage(turn.id)'):rawAction;
- equal(block(action,'HStack('),block(baseline,'HStack('),'copy and retry callbacks/targets/order/disabled');
+ const action=process.env.ROWS_CALLBACK_NEGATIVE ? rawAction.replace('onCopyMessage(text)','onCopyMessage(turn.id)'):rawAction;
+ equal(block(action,'HStack('),block(withoutRetiredRetry(baseline),'HStack('),'copy callback/target/order');
  for(const exact of ['NativeLiveMessagePresentationView(presentation:turn.bodyPresentation).textSelection(.enabled)','MindWriteIndicator(items:mindWrites)']) assert.ok(compact(current).includes(compact(exact)),exact);
  assert.doesNotMatch(current, /AlbumSaveIndicator|refreshAlbumSaves/);
  const route=read('NativeLiveMessageRows.swift');
  assert.ok(compact(route).includes(compact('nativeLiveUserMessageRow(row:row,user:user,appModel:appModel,isTurnInFlight:isTurnInFlight,leadingClearance: chatTheme == .iMessage ? ChatPresentationLayout.iMessageUserLeadingClearance : ChatPresentationLayout.userLeadingClearance,isIMessage: chatTheme == .iMessage,onCopyMessage:onCopyMessage,onEditMessage:onEditMessage)')),
   'Theme-aware user row must preserve edit and copy callback routing');
 });
-test('Inner renderer remains unchanged and wrong retry target is rejected by conservation',()=>{
+test('Inner renderer remains unchanged and a wrong copy target is rejected by conservation',()=>{
  // Owner-approved 10/29: an assistant image takes one grid tile's width.
  const tiled='if input.mediaKind == .bitmap && !input.isMemeSticker {\n                    NativeLiveAssistantImageTile(input:input)\n                } else { NativeLiveMediaCard(input:input,stickerImage:input.isMemeSticker) }';
  const source=read('NativeLiveMessageBlocks.swift');
@@ -100,8 +102,8 @@ test('Inner renderer remains unchanged and wrong retry target is rejected by con
  equal(fallback.replace(panel, '.background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:11))'),
    block(baseline,'struct NativeLiveVisualFallbackView:'), 'Fallback payload, accessibility and Original paint');
  const actions=withoutFooterTimestamp(read('NativeLiveAssistantActions.swift'));
- const wrong=actions.replace('onRetryMessage(user)','onRetryMessage(turn.id)');assert.notEqual(wrong,actions);
- assert.throws(()=>equal(block(wrong,'HStack('),block(old('NativeLiveAssistantTurnRow.swift'),'HStack('),'negative retry target'));
+ const wrong=actions.replace('onCopyMessage(text)','onCopyMessage(turn.id)');assert.notEqual(wrong,actions);
+ assert.throws(()=>equal(block(wrong,'HStack('),block(withoutRetiredRetry(old('NativeLiveAssistantTurnRow.swift')),'HStack('),'negative copy target'));
 });
 test('Message router and assistant preserve routing and presentation order across both themes',()=>{
  const router=compact(block(read('NativeLiveMessageRows.swift'),'var body:'));
@@ -121,7 +123,7 @@ test('Message router and assistant preserve routing and presentation order acros
   'NativeLiveHistorySnapshotRow(message:history,timeZone:row.historyTimeZone ?? "UTC")',
   'else if let turn = row.assistant',
   'NativeLiveAssistantTurnRow(turn:turn',
-  'onCopyMessage:onCopyMessage,onRetryMessage:onRetryMessage,onResolveInteraction:onResolveInteraction)',
+  'onCopyMessage:onCopyMessage,onResolveInteraction:onResolveInteraction)',
   'else if let user = row.user',
   'nativeLiveUserMessageRow(row:row,user:user,appModel:appModel,isTurnInFlight:isTurnInFlight',
   'onCopyMessage:onCopyMessage,onEditMessage:onEditMessage)',
@@ -139,9 +141,7 @@ test('Message router and assistant preserve routing and presentation order acros
   'if chatTheme == .original',
   'nativeLiveAssistantActions(turn:turn',
  ],'Assistant sections and Original footer actions');
- assert.ok(assistant.includes('onRetry:retryAction'), 'iMessage retry owner is retained');
- assert.ok(assistant.includes('isRetryDisabled:isTurnInFlight'), 'in-flight guard is retained');
- assert.match(read('NativeLiveAssistantTurnRow.swift'),/return \{ onRetryMessage\(userID\) \}/);
+ assert.ok(assistant.includes('onCopy:onCopyMessage'), 'iMessage copy owner is retained');
 });
 test('UIKit context menu and tap coordinator implementation remains byte identical',()=>{
  const current = read('NativeLiveMessageActions.swift');
@@ -155,8 +155,6 @@ test('UIKit context menu and tap coordinator implementation remains byte identic
  for (const contract of [
   /UIContextMenuInteraction\(delegate: context\.coordinator\)/,
   /self\?\.onCopy\(original\)/,
-  /attributes: self\.isRetryDisabled \? \[\.disabled\] : \[\]/,
-  /self\?\.onRetry\?\(\)/,
   /self\?\.onTranslate\(\)/,
  ]) assert.match(assistantMenu, contract);
  // The turn time now trails the last text bubble instead of titling the menu.

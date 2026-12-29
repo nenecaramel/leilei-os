@@ -39,8 +39,6 @@ import Foundation
         precondition(Set(slot.keys) == Set(["filename","mime_type","size_bytes","sha256","kind"]))
         let control = try object(NativeLiveRuntimeControlCreateBody(controlID: "ctl", kind: "interrupt", payload: [:]))
         precondition(control["control_id"] as? String == "ctl" && control["payload"] is [String:Any])
-        let external = try object(CreateNativeLiveConversationFromClaudeSessionBody(requestID: "r", sourceSessionID: "s", title: nil, historySnapshot: nil))
-        precondition(Set(external.keys) == Set(["request_id","source_session_id"]))
         let response = try JSONDecoder().decode(NativeLiveCurrentPathEnvelope.self, from: Data(#"{"success":true,"data":{"conversationId":"c","title":null,"currentHeadMessageId":null,"updatedAt":"date","syncToken":"token","truncated":false,"olderCursor":null,"resetRequired":false,"messages":[]}}"#.utf8))
         precondition(response.success && response.data.syncToken == "token" && response.data.messages.isEmpty)
         let events = try JSONDecoder().decode(NativeLiveRuntimeEventsEnvelope.self, from: Data(#"{"success":true,"data":{"prepareId":"p","events":[],"nextAfterSequence":7}}"#.utf8))

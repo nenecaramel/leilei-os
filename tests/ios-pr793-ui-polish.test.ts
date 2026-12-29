@@ -48,9 +48,8 @@ test("ported PR 793 Claude Usage uses the Settings surface background", () => {
   assert.match(usage, /\.background\(Color\.settingsBackground\)/);
 });
 
-test("ported PR 793 conversation menu uses concise fork label and red delete affordance", () => {
-  assert.match(pageContainer, /"Fork Session"/);
-  assert.doesNotMatch(pageContainer, /"Fork Claude Session"/);
+test("ported PR 793 conversation menu keeps its red delete affordance and no fork entry", () => {
+  assert.doesNotMatch(pageContainer, /"Fork|ForkSheet/);
   assert.match(
     pageContainer,
     /Button\(role: \.destructive\)[\s\S]*Text\("Delete"\)[\s\S]*foregroundStyle\(\.red\)[\s\S]*destructiveTrashIcon/,

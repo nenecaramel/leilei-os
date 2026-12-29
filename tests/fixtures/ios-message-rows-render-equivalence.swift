@@ -1,6 +1,9 @@
 import SwiftUI
 import UIKit
 
+// Retry was retired on 12/29. Pinned baselines still ask for it: always hidden.
+extension NativeLiveAssistantTurnPresentation { var canRetry: Bool { false } }
+
 private struct RowsPrefix: EnvironmentKey { static let defaultValue = "" }
 extension EnvironmentValues {var rowsPrefix:String {get {self[RowsPrefix.self]} set {self[RowsPrefix.self]=newValue}}}
 private struct RowsMeasure:ViewModifier {
@@ -40,7 +43,7 @@ private struct RowsEnabled:ViewModifier {
 @MainActor final class RowsFrameStore {var frames:[String:CGRect]=[:]}
 @MainActor enum RowsFixtures {
  static let conversation="00000000-0000-0000-0000-000000000123"
- static let cases=["user-short","user-multiline","user-long","voice-collapsed","voice-expanded","voice-editable","voice-editable-disabled","user-editable","user-noneditable","assistant-plain","assistant-timestamp","assistant-activity","assistant-copied","retry-enabled","retry-disabled","mind","album","assistant-long","history-user","history-assistant","divider","history-pagination","user-assistant","assistant-user","multiple","current-head","noncurrent-head"]
+ static let cases=["user-short","user-multiline","user-long","voice-collapsed","voice-expanded","voice-editable","voice-editable-disabled","user-editable","user-noneditable","assistant-plain","assistant-timestamp","assistant-activity","assistant-copied","mind","album","assistant-long","history-user","history-assistant","divider","history-pagination","user-assistant","assistant-user","multiple","current-head","noncurrent-head"]
  static func message(_ role:String,_ text:String,voice:Bool=false)->NativeLiveCurrentPathMessage {
   .init(id:role,conversationId:conversation,parentMessageId:role=="assistant" ? "user":nil,role:role,status:"completed",createdAt:"2026-10-05T00:00:00Z",completedAt:nil,blocks:[.init(id:role+"-text",ordinal:0,kind:"text",rawType:"text",text:text,payload:voice ? ["input_mode":.string("voice")]:nil,createdAt:"2026-10-05T00:00:00Z")])
  }
@@ -75,8 +78,8 @@ private struct RowsEnabled:ViewModifier {
    if name=="history-pagination" {Button("Load older messages") {}.font(.system(size:13.5)).rowsFrame("pagination")}
    ForEach(Array(rows(name).enumerated()),id:\.offset) { index,row in
     Group {
-     if baseline {BaselineNativeLiveMessageRow(row:row,isCurrentHead:name != "noncurrent-head",isTurnInFlight:name=="retry-disabled"||name=="voice-editable-disabled",isCopied:name=="assistant-copied",onCopyMessage:{RowsProbe.trace.append("copy:\($0)")},onRetryMessage:{RowsProbe.trace.append("retry:\($0)")},onEditMessage:{RowsProbe.trace.append("edit:\($0.id)")},onResolveInteraction:{interaction,response in RowsProbe.trace.append("resolve:\(interaction.id):\(response)")})}
-     else {NativeLiveMessageRow(row:row,isCurrentHead:name != "noncurrent-head",isTurnInFlight:name=="retry-disabled"||name=="voice-editable-disabled",isCopied:name=="assistant-copied",onCopyMessage:{RowsProbe.trace.append("copy:\($0)")},onRetryMessage:{RowsProbe.trace.append("retry:\($0)")},onEditMessage:{RowsProbe.trace.append("edit:\($0.id)")},onResolveInteraction:{interaction,response in RowsProbe.trace.append("resolve:\(interaction.id):\(response)")})}
+     if baseline {BaselineNativeLiveMessageRow(row:row,isCurrentHead:name != "noncurrent-head",isTurnInFlight:name=="voice-editable-disabled",isCopied:name=="assistant-copied",onCopyMessage:{RowsProbe.trace.append("copy:\($0)")},onRetryMessage:{RowsProbe.trace.append("retry:\($0)")},onEditMessage:{RowsProbe.trace.append("edit:\($0.id)")},onResolveInteraction:{interaction,response in RowsProbe.trace.append("resolve:\(interaction.id):\(response)")})}
+     else {NativeLiveMessageRow(row:row,isCurrentHead:name != "noncurrent-head",isTurnInFlight:name=="voice-editable-disabled",isCopied:name=="assistant-copied",onCopyMessage:{RowsProbe.trace.append("copy:\($0)")},onEditMessage:{RowsProbe.trace.append("edit:\($0.id)")},onResolveInteraction:{interaction,response in RowsProbe.trace.append("resolve:\(interaction.id):\(response)")})}
     }.environment(\.rowsPrefix,"row.\(index).")
 .rowsFrame("row.\(index)")
    }
@@ -93,8 +96,6 @@ private struct RowsEnabled:ViewModifier {
    let head=await sample(RowsFixtures.host(name,false),scene,width,height,dark,RowsFixtures.model(name),name)
    if !name.hasPrefix("voice") { compare(base,head,name+"/\(dark)") } // Intentional voice visual delta; all callbacks below still compared.
    precondition(base.trace==head.trace && base.voice==head.voice && base.enabled==head.enabled && base.contextDisabled==head.contextDisabled && base.contextText==head.contextText,"callback/state mismatch \(name)")
-   if name=="retry-enabled" {precondition(head.trace==["copy:A fixture message.","retry:user"],"retry enabled trace=\(head.trace) flags=\(head.enabled) actions=\(RowsProbe.actions.keys)")}
-   if name=="retry-disabled" {precondition(head.enabled["retry"]==false && head.trace==["copy:A fixture message."])}
    if name=="user-editable" {precondition(head.trace==["copy:A fixture message.","edit:user"])}
    if name.hasPrefix("voice") {precondition(head.voice != (name=="voice-expanded"))}
    frames+=base.frames.count;count+=1
@@ -122,7 +123,7 @@ private struct RowsEnabled:ViewModifier {
   let frames=store.frames
   // Invoke closures captured from the actual compiled presentation. The label
   // modifier reads SwiftUI's real isEnabled environment before invocation.
-  RowsProbe.invoke("copy");RowsProbe.invoke("retry")
+  RowsProbe.invoke("copy")
   if let text=RowsProbe.contextText {RowsProbe.copy?(text)}
   if !RowsProbe.contextDisabled {RowsProbe.edit?()}
   let beforeTap=model.nativeLiveMessageUIState["user"].voiceTranscriptExpansion

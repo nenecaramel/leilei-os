@@ -28,7 +28,7 @@ test('thinking sheet is independent and timestamp belongs only to the footer', (
   assert.match(thinking, /@State private var isShowingThoughtProcess/);
   assert.doesNotMatch(thinking, /toggleActivity|nativeLiveMessageUIState/);
   assert.match(actions, /if let timestamp = turn\.visibleTimestamp/);
-  assert.ok(actions.indexOf('if let timestamp') > actions.indexOf('if turn.canRetry'));
+  assert.ok(actions.indexOf('if let timestamp') > actions.indexOf('if let text = turn.copyText'));
 });
 // Appearance (fonts, spacing, insets, icon sizes, colors) is owner-tuned on
 // device and deliberately unpinned. These tests cover which rows appear, what
@@ -76,10 +76,9 @@ test('thought process opens a native sheet with a leading icon and no toolbar bu
   assert.doesNotMatch(sheet, /toolbar|Button|dismiss|raw_metadata/);
 });
 
-test('assistant footer actions copy the reply and retry its parent user message', () => {
+test('assistant footer copies the reply and offers no retry', () => {
   const actions = readFileSync(root + 'NativeLiveAssistantActions.swift', 'utf8');
   assert.match(actions, /Image\(systemName:isCopied \? "checkmark" : "square.on.square"\)/);
-  assert.match(actions, /Image\(systemName:"arrow.clockwise"\)/);
   assert.match(actions, /onCopyMessage\(text\)/);
-  assert.match(actions, /onRetryMessage\(user\)/);
+  assert.doesNotMatch(actions, /[rR]etry|arrow\.clockwise/);
 });
