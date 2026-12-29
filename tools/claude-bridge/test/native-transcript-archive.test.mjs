@@ -204,3 +204,60 @@ test('a kept native chain still protects another session companion directory it 
   assert.equal(plan.archive.includes(f.S),true,'display-only ancestry can still be archived');
  }finally{await rm(f.dir,{recursive:true,force:true});}
 });
+
+const brokenWindow = text => [{ type:'assistant', uuid:id(204), parentUuid:id(999), message:{ content:text } }];
+
+test('an unreadable window holds back only its own predecessors and the sessions it names', async () => {
+  const f = await folder();
+  try {
+    await write(f.dir,f.W,brokenWindow(`see ${path.join(f.dir,f.F)}.jsonl`));
+    const plan = await planNativeTranscriptArchive({projectDirectory:f.dir,historyMode:'continuation',
+      windows:new Map([[f.W,id(204)]]),priorSessions:new Map([[f.W,[f.C1]]]),referenced:new Set([f.R]),now:NOW});
+    assert.equal(plan.verified.find(v=>v.sessionId===f.W).readable,false);
+    for(const session of [f.C1,f.F]) assert.deepEqual(plan.keep.find(k=>k.sessionId===session)?.reasons,[`unverified_execution:${f.W}`]);
+    assert.deepEqual(plan.archive,[f.S,f.C2].sort());
+  } finally { await rm(f.dir,{recursive:true,force:true}); }
+});
+
+test('every unreadable root counts: one without known predecessors still keeps the whole project', async () => {
+  const f = await folder();
+  try {
+    await write(f.dir,f.W,brokenWindow('gap'));
+    await write(f.dir,f.R,brokenWindow('gap'));
+    for(const windows of [[f.W,f.R],[f.R,f.W]]) {
+      const plan = await planNativeTranscriptArchive({projectDirectory:f.dir,historyMode:'continuation',
+        windows:new Map(windows.map(w=>[w,id(204)])),priorSessions:new Map([[f.W,[f.C1]]]),now:NOW});
+      assert.deepEqual(plan.archive,[]);
+    }
+  } finally { await rm(f.dir,{recursive:true,force:true}); }
+});
+
+test('a transcript over 64 MB is hashed and read like any other', async () => {
+  const f = await folder();
+  try {
+    const padding='x'.repeat(65*1024*1024);
+    await write(f.dir,f.S,[{type:'user',uuid:id(101),parentUuid:null,message:{content:padding}}]);
+    const entries=(await readFile(path.join(f.dir,`${f.W}.jsonl`),'utf8')).split('\n').map(line=>JSON.parse(line));
+    entries.at(-1).message.content=padding;
+    await write(f.dir,f.W,entries);
+    const plan = await planNativeTranscriptArchive({projectDirectory:f.dir,historyMode:'continuation',windows:new Map([[f.W,id(204)]]),referenced:new Set([f.R]),now:NOW});
+    assert.equal(plan.verified.find(v=>v.sessionId===f.W).readable,true);
+    assert.deepEqual(plan.archive,[f.S,f.C1,f.C2,f.F].sort());
+    assert.ok(plan.digests[`${f.S}.jsonl`]);
+  } finally { await rm(f.dir,{recursive:true,force:true}); }
+});
+
+test('a file dependency is kept whole but does not pull in its own old dependencies', async () => {
+  const f = await folder();
+  try {
+    const point=async(from,to)=>{
+      const entries=(await readFile(path.join(f.dir,`${from}.jsonl`),'utf8')).split('\n').map(line=>JSON.parse(line));
+      entries.at(-1).message.content=`Full output saved to ${path.join(f.dir,to,'tool-result.txt')}`;
+      await write(f.dir,from,entries);
+    };
+    await point(f.W,f.C1);await point(f.C1,f.C2);
+    const plan = await planNativeTranscriptArchive({projectDirectory:f.dir,historyMode:'continuation',windows:new Map([[f.W,id(204)]]),referenced:new Set([f.R]),now:NOW});
+    assert.deepEqual(plan.keep.find(k=>k.sessionId===f.C1)?.reasons,[`native_files:${f.W}`]);
+    assert.deepEqual(plan.archive,[f.S,f.C2,f.F].sort());
+  } finally { await rm(f.dir,{recursive:true,force:true}); }
+});

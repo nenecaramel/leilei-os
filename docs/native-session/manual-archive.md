@@ -20,8 +20,16 @@ archive anything, regardless of an old `AUTO_APPLY` flag.
   be archived. Quarantine remains intact and **is not** considered recovered.
   Pending terminal result deliveries and SessionStore append receipts continue
   to stop archival globally until the daemon confirms them.
-- The entire project when a kept Session's physical execution chain cannot be
-  validated, including conflicting UUIDs or an unavailable selected checkpoint.
+- When a Desktop window's physical execution chain cannot be validated
+  (conflicting UUIDs, an unavailable selected checkpoint): that window's
+  predecessors as Desktop records them (`priorCliSessionIds`) and every Session
+  its transcript names. Without a recorded predecessor, or for a kept Session
+  that is not a window, the entire project stays.
+
+Transcripts up to 512 MB are hashed and validated like any other. A larger or
+unreadable file is kept, but does not hold back the rest of its project unless
+something still uses it. A Session kept only for its companion bundle is not
+itself continued, so the bundles *it* names are not kept for its sake.
 
 Only projects containing a Desktop window or a server-referenced local Session
 are considered. This is not a general cleanup of unrelated Claude projects.
