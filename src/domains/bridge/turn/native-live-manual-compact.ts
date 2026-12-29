@@ -40,7 +40,11 @@ export type NativeLiveManualCompactReservation = {
   providerSessionId: string;
   effectiveWorkingDirectory: string | null;
   providerCheckpointId?: string | null;
+  /** The owner's words for this summary, sent to Claude after /compact. */
+  instructions?: string | null;
 };
+
+export const NATIVE_LIVE_COMPACT_INSTRUCTIONS_MAX = 8_000;
 
 export type NativeLiveManualCompactSuccess = {
   providerSessionId: string;
@@ -94,6 +98,7 @@ export class NativeLiveManualCompactService {
   async create(input: {
     userId: string;
     conversationId: string;
+    instructions?: string | null;
   }): Promise<NativeLiveManualCompactReadModel> {
     const brokerListenerOnline =
       await this.runtimePresence
@@ -250,6 +255,7 @@ export class NativeLiveManualCompactService {
           source_message_id,
           provider_session_id,
           effective_working_directory,
+          instructions,
           expires_at
         ) VALUES (
           ${input.userId}::uuid,
@@ -258,6 +264,7 @@ export class NativeLiveManualCompactService {
           ${checkpoint.source_message_id}::uuid,
           ${checkpoint.provider_session_id},
           ${checkpoint.effective_working_directory},
+          ${input.instructions?.trim() || null},
           now() + ${REQUEST_TTL_MS} * interval '1 millisecond'
         )
         RETURNING
@@ -359,6 +366,7 @@ export class NativeLiveManualCompactService {
         source_message_id: string;
         provider_session_id: string;
         effective_working_directory: string | null;
+        instructions: string | null;
       }>(sql`
         WITH candidate AS (
           SELECT id
@@ -386,7 +394,8 @@ export class NativeLiveManualCompactService {
           request.expected_head_message_id,
           request.source_message_id,
           request.provider_session_id,
-          request.effective_working_directory
+          request.effective_working_directory,
+          request.instructions
       `);
       const row = rows[0];
       const cursor = row ? await readCompactCursor(tx, {
@@ -406,6 +415,7 @@ export class NativeLiveManualCompactService {
             effectiveWorkingDirectory:
               row.effective_working_directory,
             providerCheckpointId: cursor?.checkpointId ?? null,
+            instructions: row.instructions,
           }
         : null;
     });

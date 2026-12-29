@@ -834,6 +834,13 @@
       "when": 1798521010551,
       "tag": "0118_book_highlights",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1798568100000,
+      "tag": "0119_manual_compact_instructions",
+      "breakpoints": true
     }
   ]
 }

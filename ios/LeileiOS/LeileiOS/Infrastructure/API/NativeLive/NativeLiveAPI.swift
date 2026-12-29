@@ -613,14 +613,19 @@ extension LeileiAPIClient {
     }
 
     func createNativeLiveManualCompact(
-        conversationID: UUID
+        conversationID: UUID,
+        instructions: String
     ) async throws -> NativeLiveManualCompactSnapshot {
+        let body = try JSONEncoder().encode(
+            NativeLiveManualCompactRequestBody(instructions: instructions)
+        )
         let envelope: NativeLiveManualCompactEnvelope = try await request(
             path:
                 "/api/v1/native-live/conversations/"
                 + conversationID.uuidString.lowercased()
                 + "/compact",
             method: "POST",
+            body: body,
             authenticated: true
         )
         return envelope.data

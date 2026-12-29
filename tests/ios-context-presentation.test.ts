@@ -30,6 +30,9 @@ test("Context separates stateless presentation from the existing compact owner",
 test("the compact button waits for the server's answer and then refreshes the page", { skip: process.platform !== "darwin" }, () => {
   const action = declaration(readFileSync(root + "ContextOverviewSheet.swift", "utf8"), "private func compactContext()");
   assert.match(action, /ContextCompactWait\.finish\(/);
+  assert.match(action, /instructions: compactInstructions/);
+  assert.match(readFileSync(root + "ContextOverviewSheet.swift", "utf8"),
+    /@AppStorage\("nativeLive\.compactInstructions"\)\s*private var compactInstructions = ""[\s\S]*TextField\(\s*"[^"]*",\s*text: \$compactInstructions/);
   assert.match(action, /case \.completed:\s*await appModel\s*\.refreshActiveNativeLiveRuntimeMetadata\(\)/);
   const dir = mkdtempSync(path.join(os.tmpdir(), "context-compact-"));
   try {

@@ -66,8 +66,9 @@ async function fixture(t: test.TestContext) {
 
 test("a message sent while Claude writes the summary continues from the compacted session", { skip: !enabled }, async t => {
   const f = await fixture(t);
-  const request = await f.compact.create(f.scope);
+  const request = await f.compact.create({ ...f.scope, instructions: "  保留她的原话。\n别写技术细节。 " });
   const reserved = await f.compact.reserveNext(f); assert.equal(reserved?.providerCheckpointId, f.base);
+  assert.equal(reserved?.instructions, "保留她的原话。\n别写技术细节。");
 
   const queued = await f.send(f.head);
   assert.equal(await f.resumePoint(queued.prepare_id), f.base, "sent before the summary is done");
@@ -128,8 +129,10 @@ test("compacting right after a switch from Desktop starts at Desktop's last turn
     previousRevision: null, effectiveWorkingDirectory: "/synthetic", headMessageId: f.head, lineage: [] };
   await f.db.execute(sql`UPDATE conversations SET provider_metadata = jsonb_set(provider_metadata, '{nativeSessionSource}', ${JSON.stringify(binding)}::jsonb)
     WHERE id = ${f.conversation.id}::uuid`);
-  const request = await f.compact.create(f.scope);
-  assert.equal((await f.compact.reserveNext(f))?.providerCheckpointId, desktop, "never Claude's older phone position");
+  const request = await f.compact.create({ ...f.scope, instructions: "   " });
+  const reserved = await f.compact.reserveNext(f);
+  assert.equal(reserved?.providerCheckpointId, desktop, "never Claude's older phone position");
+  assert.equal(reserved?.instructions, null, "blank means a plain /compact");
   const queued = await f.send(f.head);
   const compacted = randomUUID();
   assert.equal(await f.finish(request.id, compacted), "completed");
