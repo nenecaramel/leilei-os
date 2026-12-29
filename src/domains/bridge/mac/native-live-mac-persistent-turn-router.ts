@@ -1,3 +1,4 @@
+import type { NativeLiveMacMessageImage } from "./native-live-mac-message-images.js";
 import { NativeLiveMacTaskStatePublisher, type NativeLiveTaskStateUpdate } from "./native-live-mac-task-state-publisher.js";
 import { createNativeLiveMacOutputAttachmentCollector, type NativeLiveMacOutputAttachmentCollector, type NativeLiveMacOutputAttachmentSenderLike } from "./native-live-mac-output-attachment-collector.js";
 import { isTransientRelayWaitError } from "./native-live-mac-relay-http.js";
@@ -40,6 +41,8 @@ type TurnInput = {
   command: NativeLiveRuntimeCommand;
   /** Materialized prompt (attachment paths appended) when the command has attachments. */
   prompt?: string;
+  /** Pictures of this command, placed in the message before its text. */
+  images?: readonly NativeLiveMacMessageImage[];
   // The sink must use the existing transactional reservation/head fences. An
   // execution-admission snapshot cannot make finalization safe on its own.
   onResult(frame: { command: NativeLiveRuntimeCommand; result: NativeLiveMacSessionResult; providerCheckpointId: string }): Promise<NativeLiveMacPersistentAcknowledgement>;
@@ -230,7 +233,8 @@ export class NativeLiveMacPersistentTurnRouter {
       // uncertain. Before this point, a rejected Wake has not changed the
       // provider's state and must not tear down an already running writer.
       sdkSubmissionAttempted = true;
-      const resultPromise = this.binding!.session.submit(input.prompt ?? command.prompt, { id: slot.inputId, source: command.operation === "wake" ? "task-notification" : "human", ...this.output(slot) });
+      const resultPromise = this.binding!.session.submit(input.prompt ?? command.prompt, { id: slot.inputId, source: command.operation === "wake" ? "task-notification" : "human",
+        ...(input.images?.length ? { images: input.images } : {}), ...this.output(slot) });
       let controls: Promise<void> | null = null;
       if (input.controlPump) {
         slot.controlAbort = new AbortController();

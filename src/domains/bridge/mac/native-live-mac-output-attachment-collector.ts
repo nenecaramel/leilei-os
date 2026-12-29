@@ -1,3 +1,4 @@
+import type { NativeLiveNormalizedEvent } from "../../conversation/native-live-conversation-orchestrator.js";
 import type { NativeLiveMacPersistentTurnOutput } from "./native-live-mac-claude-transport.js";
 import type { NativeLiveMacOutputAttachmentDescriptor, NativeLiveMacOutputAttachmentSender } from "./native-live-mac-output-attachment-sender.js";
 
@@ -11,6 +12,16 @@ export type NativeLiveMacOutputAttachmentCollector = Pick<NativeLiveMacPersisten
 };
 export type NativeLiveMacOutputAttachmentSenderLike = Pick<NativeLiveMacOutputAttachmentSender, "sendFile"> & Partial<Pick<NativeLiveMacOutputAttachmentSender, "sendInlineImage">>;
 
+/** Tells the phone about a file the moment it is uploaded. The finished reply
+ * carries the same attachment; this event only lets it show earlier. */
+export function outputAttachmentEvent(value: NativeLiveMacOutputAttachmentDescriptor): NativeLiveNormalizedEvent {
+  return { type: "runtime", payload: { kind: "output_attachment", attachment: {
+    attachment_id: value.attachmentId, filename: value.filename, mime_type: value.mimeType,
+    size_bytes: value.sizeBytes, sha256: value.sha256, kind: value.kind,
+    ...(value.durationSeconds === undefined ? {} : { duration_seconds: value.durationSeconds }),
+  } } };
+}
+
 /** One immutable output receipt per foreground turn or exact autonomous segment.
  * File/image validation and uploads remain owned by the existing sender. */
 export function createNativeLiveMacOutputAttachmentCollector(input: {
@@ -18,6 +29,7 @@ export function createNativeLiveMacOutputAttachmentCollector(input: {
   workingDirectory(): string;
   /** Autonomous collectors recheck durable task ownership around every upload. */
   authorize?(): Promise<void>;
+  onUploaded?(event: NativeLiveNormalizedEvent): void | Promise<void>;
 }): NativeLiveMacOutputAttachmentCollector {
   const ids: string[] = [], metadata: NonNullable<NativeLiveMacOutputAttachmentReceipt["outputAttachmentMetadata"]> = [];
   const pending = new Set<Promise<unknown>>(), abort = new AbortController();
@@ -39,6 +51,8 @@ export function createNativeLiveMacOutputAttachmentCollector(input: {
       ids.push(value.attachmentId);
       if (typeof value.durationSeconds === "number" && Number.isFinite(value.durationSeconds) && value.durationSeconds > 0)
         metadata.push({attachment_id:value.attachmentId,duration_seconds:value.durationSeconds});
+      // Showing it early is a courtesy: the receipt above already owns the file.
+      void Promise.resolve().then(() => input.onUploaded?.(outputAttachmentEvent(value))).catch(() => {});
       return value;
     });
     pending.add(running);

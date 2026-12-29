@@ -7,6 +7,7 @@ import {
   sdkAuthenticationFailureTailStart,
   sdkFailedReplyTailStart,
 } from "./agent-sdk-transport-support.mjs";
+import { isImageSourceNotice } from "./user-message-content.mjs";
 
 /**
  * The local SDK transcript as the transport's source of truth: reading it,
@@ -110,6 +111,7 @@ export class AgentSdkLocalCheckpoints {
     // is superseded by resumeSessionAt; the underlying JSONL is never edited.
     const unprovenSuffix = interruptedStart === null ? orderedSuffix : orderedSuffix.slice(0, interruptedStart);
     for (const entry of unprovenSuffix) {
+      if (isImageSourceNotice(entry)) continue;
       const toolResult = entry.type === "user" && Array.isArray(entry.message?.content)
         && entry.message.content.length > 0
         && entry.message.content.every(block => block?.type === "tool_result");

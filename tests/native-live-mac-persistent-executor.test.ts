@@ -154,11 +154,12 @@ test("only continuing send/wake commands route; a legacy operation retires the w
 
 test("attachments are materialized into the prompt and cleaned up; outputs are capped per turn", async () => {
   const cleaned: string[] = [], sent: string[] = [];
-  const materializer = { async materialize() { return [{ localPath: "/tmp/a.png" }]; }, appendPrompt: (prompt: string) => `${prompt}\n[/tmp/a.png]`, async cleanup(c: NativeLiveRuntimeCommand) { cleaned.push(c.prepare_id); } };
+  const materializer = { async materialize() { return [{ localPath: "/tmp/a.png" }]; }, async messageImages() { return [{ attachmentId: id(30), mimeType: "image/png", data: "AAAA" }]; }, appendPrompt: (prompt: string, _local: unknown, images: unknown[]) => `${prompt}\n[/tmp/a.png]${images.length}`, async cleanup(c: NativeLiveRuntimeCommand) { cleaned.push(c.prepare_id); } };
   const sender = { async sendFile(input: { path: string; workingDirectory: string }) { sent.push(`${input.workingDirectory}:${input.path}`); return { attachmentId: id(50 + sent.length) }; } };
   let commitBody: NativeLiveRuntimeExecutionResult | null = null;
   const f = fixture(async input => {
-    assert.equal(input.prompt, "synthetic\n[/tmp/a.png]");
+    assert.equal(input.prompt, "synthetic\n[/tmp/a.png]1");
+    assert.deepEqual(input.images, [{ attachmentId: id(30), mimeType: "image/png", data: "AAAA" }]);
     for (let i = 0; i < 8; i++) await input.sendFileHandler({ path: `f${i}`, displayName: null });
     await assert.rejects(input.sendFileHandler({ path: "f9", displayName: null }), /at most 8/);
     await frame(input); return {};

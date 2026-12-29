@@ -26,6 +26,29 @@ func surface(_ prepare: String, user: String, text: String = "", terminal: Bool 
     if terminal { value.events.append(.init(sequence:2,event:.init(type:"result",providerSessionID:nil,payload:["duration_ms":.number(18_000)]),createdAt:"2026-10-04T00:00:18.000Z")); value.foregroundTurnCompleted = true }
     return value
 }
+do {
+    // A picture Claude sends shows once uploaded, and the finished reply takes over the same view.
+    var model = NativeLiveConversationPresentationAssembler()
+    let user = message("uPic","user",text:"Show me"), picture = "0f0e0d0c-1234-1234-1234-123456789abc"
+    let file: [String:NativeLiveJSONValue] = ["attachment_id":.string(picture),"filename":.string("a.png"),"mime_type":.string("image/png"),"size_bytes":.number(5),"sha256":.string("ab"),"kind":.string("image")]
+    func turn(_ path: NativeLiveCurrentPathSnapshot,_ live: NativeLiveRuntimeSurfaceState?) -> NativeLiveAssistantTurnPresentation {
+        model.project(snapshot:path,pendingOperation:nil,runtimeSurface:live,backgroundRuntimeSurfaces:[:],identities:.init(),now:now).last!.assistant!
+    }
+    var live = surface("pPic",user:"uPic")
+    live.events.append(.init(sequence:3,event:.init(type:"runtime",providerSessionID:nil,payload:["kind":.string("output_attachment"),"attachment":.object(file)]),createdAt:start))
+    live.events.append(live.events.last!)
+    let early = turn(snapshot([user]),live)
+    expect(early.bodyPresentation.nodes.map { $0.attachment?.entityID } == [picture],"the picture shows before any text, once")
+    expect(early.phase != .completed && early.copyText == nil,"the reply is still being written")
+    live.events.append(.init(sequence:4,event:.init(type:"partial_text",providerSessionID:nil,payload:["delta":.string("Here")]),createdAt:start))
+    let writing = turn(snapshot([user]),live)
+    expect(writing.bodyPresentation.nodes.map(\.kind) == [.markdown,.attachment] && writing.copyText == "Here","text goes above the picture")
+    let saved = NativeLiveCurrentPathMessage(id:"aPic",conversationId:conversation,parentMessageId:"uPic",role:"assistant",status:"completed",createdAt:start,completedAt:start,
+        blocks:[.init(id:"t",ordinal:0,kind:"text",rawType:"text",text:"Here",payload:nil,createdAt:start),.init(id:"f",ordinal:1,kind:"attachment",rawType:"send_file",text:nil,payload:file,createdAt:start)],
+        activity:.init(prepareId:"pPic",events:[],interactions:[]))
+    let done = turn(snapshot([user,saved]),nil)
+    expect(done.bodyPresentation.nodes.map(\.presentationID) == writing.bodyPresentation.nodes.map(\.presentationID),"the saved reply keeps the same views")
+}
 // Provider clock regression: real production assembler, fixed time, no sleeps.
 func timingDate(_ second: Int) -> Date { ISO8601DateFormatter().date(from: String(format:"2026-10-04T10:00:%02dZ",second))! }
 func timingEvent(_ type: String, _ second: Int, _ sequence: Int, _ payload: [String:NativeLiveJSONValue] = [:]) -> NativeLiveRuntimeEventSnapshot {

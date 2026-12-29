@@ -1,3 +1,4 @@
+import { isImageSourceNotice, isPlainUserInput } from "./user-message-content.mjs";
 import { join } from "node:path";
 
 export function runtimeError(message, details = {}) {
@@ -170,6 +171,7 @@ export function sdkInterruptedTailStart(entries, approvedInputs, sessionId) {
   if (start < 0 || start === entries.length - 1) return null;
   for (const [index, entry] of entries.slice(start).entries()) {
     if (entry.entrypoint !== "sdk-ts" || entry.sessionId !== sessionId) return null;
+    if (isImageSourceNotice(entry)) continue;
     if (entry.type === "user") {
       if (entry.promptId !== end.promptId) return null;
       if (index > 0 && entry !== end && !(Array.isArray(entry.message?.content)
@@ -195,6 +197,7 @@ export function sdkRefusalTailStart(entries, approvedInputs, sessionId) {
   const promptId = entries[start].promptId;
   for (const [index, entry] of entries.slice(start).entries()) {
     if (entry.entrypoint !== "sdk-ts" || entry.sessionId !== sessionId || entry.isSidechain === true) return null;
+    if (isImageSourceNotice(entry)) continue;
     if (entry.type === "user") {
       if (entry.promptId !== promptId) return null;
       const content = entry.message?.content;
@@ -218,11 +221,9 @@ export function sdkAuthenticationFailureTailStart(entries, failedInputs, session
     if (entry.entrypoint !== "sdk-ts" || entry.sessionId !== sessionId || entry.isSidechain === true) return null;
     if (!awaitingError) {
       if (entry.type !== "user" || !failedInputs.has(entry.uuid) || !nonblankString(entry.promptId)) return null;
-      const content = entry.message?.content;
-      if (!(typeof content === "string" || (Array.isArray(content) && content.length > 0
-        && content.every(block => block?.type === "text" && typeof block.text === "string")))) return null;
+      if (!isPlainUserInput(entry.message?.content)) return null;
       awaitingError = true;
-    } else if (entry.type !== "attachment") {
+    } else if (entry.type !== "attachment" && !isImageSourceNotice(entry)) {
       const message = entry.message;
       if (entry.type !== "assistant" || entry.isApiErrorMessage !== true || entry.error !== "authentication_failed"
         || message?.role !== "assistant" || message.model !== "<synthetic>" || message.stop_reason !== "stop_sequence"
@@ -244,10 +245,10 @@ export function sdkFailedReplyTailStart(entries, failedInputs, sessionId) {
   if (start < 0) return null;
   for (const entry of entries.slice(start)) {
     if (entry.entrypoint !== "sdk-ts" || entry.sessionId !== sessionId || entry.isSidechain === true) return null;
+    if (isImageSourceNotice(entry)) continue;
     const content = entry.message?.content;
     if (entry.type === "user") {
-      if (!failedInputs.has(entry.uuid) || !(typeof content === "string" || (Array.isArray(content) && content.length > 0
-        && content.every(block => block?.type === "text" && typeof block.text === "string")))) return null;
+      if (!failedInputs.has(entry.uuid) || !isPlainUserInput(content)) return null;
     } else if (entry.type === "assistant") {
       if (!Array.isArray(content) || !content.every(block => ["text", "thinking", "redacted_thinking"].includes(block?.type))) return null;
     } else if (!["attachment", "system"].includes(entry.type)) return null;

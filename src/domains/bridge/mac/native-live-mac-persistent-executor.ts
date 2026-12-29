@@ -161,6 +161,7 @@ export class NativeLiveMacPersistentExecutor {
       sender: command.output_attachments_enabled !== false && command.protocol_version === NATIVE_LIVE_RUNTIME_PROTOCOL_VERSION
         ? this.input.outputAttachmentSender : null,
       workingDirectory: () => router!.workingDirectory!,
+      ...(options.onNormalizedEvent ? { onUploaded: options.onNormalizedEvent } : {}),
     });
     let safeUnstartedWake = false;
     let delivery: NativeLiveMacPersistentExecution["delivery"] = "pending";
@@ -168,9 +169,11 @@ export class NativeLiveMacPersistentExecutor {
     let canonicalOutcome: string | null = null;
     try {
       const local = this.input.attachmentMaterializer ? await this.input.attachmentMaterializer.materialize(command) : [];
-      const prompt = this.input.attachmentMaterializer ? this.input.attachmentMaterializer.appendPrompt(command.prompt, local) : command.prompt;
+      const images = local.length ? await this.input.attachmentMaterializer!.messageImages(local) : [];
+      const prompt = this.input.attachmentMaterializer ? this.input.attachmentMaterializer.appendPrompt(command.prompt, local, images) : command.prompt;
       await router.execute({
         command, prompt,
+        ...(images.length ? { images } : {}),
         onSafeUnstartedWakeFailure: () => { safeUnstartedWake = true; },
         ...(options.onNormalizedEvent ? { onNormalizedEvent: options.onNormalizedEvent } : {}),
         ...(options.permissionHandler ? { permissionHandler: options.permissionHandler } : {}),

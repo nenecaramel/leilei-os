@@ -1,3 +1,4 @@
+import { userMessageContent } from "./user-message-content.mjs";
 import { observeNativeSessionStartup } from "./native-session-startup-identity.mjs";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -31,14 +32,14 @@ async function loadDefaultQuery() {
   return sdk.query;
 }
 
-function userMessage(text, uuid) {
+function userMessage(text, uuid, images = []) {
   return {
     type: "user",
     uuid,
     parent_tool_use_id: null,
     message: {
       role: "user",
-      content: [{ type: "text", text }],
+      content: userMessageContent(text, images),
     },
   };
 }
@@ -236,6 +237,7 @@ export async function createAgentSdkTurnHandle({
   questionHandler = null,
   toolImageHandler = null,
   trustedReadPaths = [],
+  images = [],
   streaming = false,
   midTurnInput = false,
   userMessageUuid = null,
@@ -395,12 +397,12 @@ export async function createAgentSdkTurnHandle({
 
   const inputQueue = midTurnInput
     ? createAgentSdkInputQueue(
-        userMessage(prompt, initialUserMessageUuid),
+        userMessage(prompt, initialUserMessageUuid, images),
       )
     : null;
 
   async function* promptStream() {
-    yield userMessage(prompt, initialUserMessageUuid);
+    yield userMessage(prompt, initialUserMessageUuid, images);
   }
 
   const requiresMcpReadiness = Boolean(queryOptions.mcpServers?.leileios);

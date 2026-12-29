@@ -1,3 +1,4 @@
+import type { NativeLiveMacMessageImage } from "./native-live-mac-message-images.js";
 import type { ClaudeAccountUsageWindow } from "../../runtime/shared/claude-account-usage.js";
 import type { NativeLiveMacOutputAttachmentCollector, NativeLiveMacOutputAttachmentReceipt } from "./native-live-mac-output-attachment-collector.js";
 import { isAbsolute } from "node:path";
@@ -60,7 +61,7 @@ export type NativeLiveMacPersistentSession = {
   readonly tasks: ReadonlyMap<string, Record<string, unknown>>;
   events: Pick<EventEmitter, "on" | "off" | "once">;
   completion: Promise<void>;
-  submit(text: string, options?: { id?: string; source?: NativeLiveMacSessionSource } & NativeLiveMacPersistentTurnOutput): Promise<NativeLiveMacSessionResult>;
+  submit(text: string, options?: { id?: string; source?: NativeLiveMacSessionSource; images?: readonly NativeLiveMacMessageImage[] } & NativeLiveMacPersistentTurnOutput): Promise<NativeLiveMacSessionResult>;
   sendUserMessage(text: string, options?: { uuid?: string | null }): Promise<Record<string, unknown>>;
   interruptTurn(): Promise<{ still_queued: string[] } | null>;
   /** Optional for legacy/test transports; current persistent SDK hosts expose it. */
@@ -132,6 +133,7 @@ export type NativeLiveMacInteractiveTurnOptions = {
     context: { signal: AbortSignal | null },
   ) => Promise<Record<string, unknown>>;
   trustedReadPaths?: readonly string[];
+  images?: readonly NativeLiveMacMessageImage[];
   toolImageHandler?: (input: { data: string; mimeType: string }, context: { signal: AbortSignal }) => Promise<unknown>;
   sendFileHandler?: (input: {
     path: string;
