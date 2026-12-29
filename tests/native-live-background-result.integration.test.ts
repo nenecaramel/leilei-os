@@ -10,6 +10,7 @@ import { DrizzleNativeLiveBackendTurnPort } from "../src/domains/bridge/turn/nat
 import { DrizzleNativeLiveBackendRelayRepository } from "../src/domains/bridge/relay/native-live-backend-relay.js";
 import { DrizzleNativeLiveConversationRepository } from "../src/domains/conversation/native-live-conversation-repository.js";
 import { DrizzleNativeLiveCurrentPathReader } from "../src/domains/conversation/native-live-current-path-read-repository.js";
+import { DrizzleNativeLiveConversationRuntimeMetadataReader } from "../src/domains/conversation/native-live-conversation-runtime-metadata.js";
 import { rotateNativeWriterGeneration } from "../src/domains/bridge/turn/turn-repository/session-owner.js";
 import { bindNativeLiveInput } from "../src/domains/bridge/relay/native-live-input-binding.js";
 import { DrizzleNativeLiveRuntimeEventRepository } from "../src/domains/bridge/runtime-interaction/native-live-runtime-event-stream.js";
@@ -1040,4 +1041,34 @@ test("missing native owner row cannot authorize a background receipt",{skip:!ena
   await f.database.db.execute(sql`DELETE FROM native_live_session_owners WHERE user_id=${f.user.id}::uuid AND conversation_id=${f.conversation.id}::uuid`);
   await assert.rejects(f.repository.prepareBackgroundResult(f.prepare),{code:"BACKGROUND_CONFLICT"});
   assert.equal((await f.canonical.getConversation({userId:f.user.id,conversationId:f.conversation.id}))!.currentHeadMessageId,f.completed.assistantMessageId);
+});
+
+test("a background message keeps showing the last measured context instead of an empty page", { skip: !enabled }, async t => {
+  const f = await fixture(t);
+  const read = async () => (await new DrizzleNativeLiveConversationRuntimeMetadataReader(f.database.db)
+    .readLatest({ userId: f.user.id, conversationId: f.conversation.id }))!;
+  const saved = (messageId: string, metadata: Record<string, unknown>) => f.database.db.execute(sql`
+    UPDATE conversation_provider_session_checkpoints
+    SET runtime_metadata = coalesce(runtime_metadata, '{}'::jsonb) || ${JSON.stringify(metadata)}::jsonb
+    WHERE user_id = ${f.user.id}::uuid AND canonical_message_id = ${messageId}::uuid`);
+  const usage = { model: "synthetic", total_tokens: 40, max_tokens: 200, raw_max_tokens: 200, percentage: 20, categories: [] };
+  await saved(f.completed.assistantMessageId!, { context_usage: usage, execution: { model: "measured" }, result: { subtype: "success" } });
+
+  await f.repository.prepareBackgroundResult(f.prepare);
+  assert.equal((await f.repository.submitBackgroundResult(f.submit)).outcome, "committed");
+  const inherited = await read();
+  assert.equal(inherited.sourceMessageId, f.prepare.receiptId);
+  assert.deepEqual(inherited.runtimeMetadata?.context_usage, usage);
+  assert.deepEqual(inherited.runtimeMetadata?.execution, { model: "measured" });
+  assert.equal(inherited.runtimeMetadata?.result, undefined, "an earlier turn's result is not this message's");
+
+  // A turn whose readback timed out saves null; its own model still wins.
+  await saved(f.prepare.receiptId, { context_usage: null, execution: { model: "newer" } });
+  const timedOut = await read();
+  assert.deepEqual(timedOut.runtimeMetadata?.context_usage, usage);
+  assert.deepEqual(timedOut.runtimeMetadata?.execution, { model: "newer" });
+
+  const newer = { ...usage, total_tokens: 90, percentage: 45 };
+  await saved(f.prepare.receiptId, { context_usage: newer });
+  assert.deepEqual((await read()).runtimeMetadata?.context_usage, newer);
 });

@@ -109,6 +109,22 @@ test("system connections and data routes use server-owned identity", async () =>
   ]);
 });
 
+test("refreshing Claude usage is an authenticated POST for the server-owned user", async () => {
+  const calls: string[] = [];
+  await withServer({
+    async refreshClaudeUsage(userId: string) { calls.push(userId); return null; },
+    async readClaudeUsage() { throw new Error("must refresh"); },
+  }, async (baseUrl) => {
+    const url = `${baseUrl}/api/v1/system/claude-usage/refresh`;
+    assert.equal((await fetch(url, { method: "POST" })).status, 401);
+    assert.deepEqual(calls, []);
+    const response = await fetch(url, { method: "POST", headers: { "x-test-user": "authenticated" } });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { success: true, data: null });
+  });
+  assert.deepEqual(calls, [USER_ID]);
+});
+
 test("system Claude usage returns the latest account-level snapshot", async () => {
   await withServer({
     async readClaudeUsage(userId: string) {

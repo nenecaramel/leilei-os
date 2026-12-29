@@ -95,3 +95,14 @@ test("Claude Usage keeps an Overage skeleton until the first successful snapshot
     /snapshot = try await api\.systemClaudeUsage\(\)\s*hasLoadedSnapshot = true/,
   );
 });
+
+test("opening Claude Usage shows the saved numbers, then asks the Mac; the button asks again", () => {
+  const usageSheet = readFileSync(
+    new URL("../ios/LeileiOS/LeileiOS/Navigation/ClaudeUsageSheet.swift", import.meta.url),
+    "utf8",
+  );
+  assert.match(usageSheet, /\.task \{[^}]*await load\(\)\s*await refresh\(\)/);
+  assert.match(usageSheet, /Button \{\s*Task \{\s*await refresh\(\)/);
+  assert.match(usageSheet, /try\? await api\.refreshSystemClaudeUsage\(\)/);
+  assert.match(apiClient, /path: "\/api\/v1\/system\/claude-usage\/refresh",\s*method: "POST",\s*authenticated: true/);
+});

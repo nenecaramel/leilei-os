@@ -40,6 +40,9 @@ export class SystemService {
     private readonly options: {
       internalMcpEnabled?: boolean;
       claudeUsageReader?: ClaudeAccountUsageReader;
+      claudeUsageRefresher?: {
+        refresh(input: { userId: string }): Promise<unknown>;
+      };
     } = {},
   ) {}
 
@@ -63,6 +66,15 @@ export class SystemService {
     userId: string,
   ): Promise<ClaudeAccountUsageSnapshot | null> {
     await this.requireActiveUser(userId);
+    return this.options.claudeUsageReader?.readLatest(userId) ?? null;
+  }
+
+  // A Mac that cannot answer leaves the stored snapshot; its time tells the age.
+  async refreshClaudeUsage(
+    userId: string,
+  ): Promise<ClaudeAccountUsageSnapshot | null> {
+    await this.requireActiveUser(userId);
+    await this.options.claudeUsageRefresher?.refresh({ userId });
     return this.options.claudeUsageReader?.readLatest(userId) ?? null;
   }
 

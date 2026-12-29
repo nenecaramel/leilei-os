@@ -58,6 +58,7 @@ test(
     const observed = [
       new Date("2026-10-01T10:15:00.000Z"),
       new Date("2026-10-01T10:16:00.000Z"),
+      new Date("2026-10-01T10:17:00.000Z"),
     ];
     let nowIndex = 0;
     const repository = new DrizzleClaudeAccountUsageRepository(
@@ -158,7 +159,12 @@ test(
 
     assert.deepEqual(await repository.readLatest(userA), {
       provider: "claude_code",
+      // The event named only the weekly limit; the 5-hour one stays.
       windows: [{
+        kind: "five_hour",
+        utilization: 0.42,
+        resets_at: "2026-10-01T12:00:00.000Z",
+      }, {
         kind: "seven_day",
         utilization: 0.81,
         resets_at: "2026-10-05T06:00:00.000Z",
@@ -171,5 +177,19 @@ test(
       },
       observed_at: "2026-10-01T10:16:00.000Z",
     });
+
+    const live = [{ kind: "five_hour", utilization: 0.5, resets_at: "2026-10-01T12:00:00.000Z" }];
+    await repository.recordLiveUsage({ userId: userA, windows: live });
+    const latest = await repository.readLatest(userA);
+    assert.deepEqual(latest?.windows, live, "a live answer lists every window");
+    assert.equal(latest?.overage?.status, "allowed");
+    assert.equal(latest?.observed_at, "2026-10-01T10:17:00.000Z");
+
+    // Two phones' worth of concurrent first writes and merges lose nothing.
+    await Promise.all(["seven_day", "seven_day_opus", "seven_day_sonnet"].map((kind, sequence) =>
+      repository.observeRuntimeEvents({ userId: userB, events: [{ sequence, event: { type: "runtime",
+        payload: { kind: "claude_account_usage", provider: "claude_code", windows: [{ kind, utilization: 0.1, resets_at: null }] } } }] })));
+    assert.deepEqual((await repository.readLatest(userB))?.windows.map(window => window.kind).sort(),
+      ["seven_day", "seven_day_opus", "seven_day_sonnet"]);
   },
 );

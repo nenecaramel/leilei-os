@@ -82,6 +82,7 @@ implements NativeLiveConversationRuntimeMetadataReader {
       source_message_id: string;
       effective_working_directory: string | null;
       runtime_metadata: Record<string, unknown> | null;
+      usage_metadata: Record<string, unknown> | null;
       observed_at: string;
     }>(sql`
       WITH RECURSIVE current_path AS (
@@ -108,20 +109,31 @@ implements NativeLiveConversationRuntimeMetadataReader {
         WHERE parent.user_id = ${input.userId}::uuid
           AND parent.conversation_id =
             ${input.conversationId}::uuid
+      ),
+      path_checkpoint AS (
+        SELECT checkpoint.*, path.depth
+        FROM current_path AS path
+        INNER JOIN conversation_provider_session_checkpoints AS checkpoint
+          ON checkpoint.canonical_message_id = path.id
+         AND checkpoint.user_id = ${input.userId}::uuid
+         AND checkpoint.conversation_id =
+           ${input.conversationId}::uuid
+         AND checkpoint.provider = 'claude_code'
       )
       SELECT
-        checkpoint.canonical_message_id AS source_message_id,
-        checkpoint.effective_working_directory,
-        checkpoint.runtime_metadata,
-        checkpoint.created_at::text AS observed_at
-      FROM current_path AS path
-      INNER JOIN conversation_provider_session_checkpoints AS checkpoint
-        ON checkpoint.canonical_message_id = path.id
-       AND checkpoint.user_id = ${input.userId}::uuid
-       AND checkpoint.conversation_id =
-         ${input.conversationId}::uuid
-       AND checkpoint.provider = 'claude_code'
-      ORDER BY path.depth ASC
+        latest.canonical_message_id AS source_message_id,
+        latest.effective_working_directory,
+        latest.runtime_metadata,
+        (
+          SELECT usage.runtime_metadata
+          FROM path_checkpoint AS usage
+          WHERE jsonb_typeof(usage.runtime_metadata -> 'context_usage') = 'object'
+          ORDER BY usage.depth ASC
+          LIMIT 1
+        ) AS usage_metadata,
+        latest.created_at::text AS observed_at
+      FROM path_checkpoint AS latest
+      ORDER BY latest.depth ASC
       LIMIT 1
     `);
 
@@ -143,8 +155,28 @@ implements NativeLiveConversationRuntimeMetadataReader {
       sourceMessageId: latest.source_message_id,
       effectiveWorkingDirectory: latest.effective_working_directory,
       runtimeMetadata:
-        latest.runtime_metadata as NativeLiveRuntimeMetadata | null,
+        withLatestContextUsage(
+          latest.runtime_metadata,
+          latest.usage_metadata,
+        ) as NativeLiveRuntimeMetadata | null,
       observedAt: new Date(latest.observed_at).toISOString(),
     };
   }
+}
+
+// A background message, or a turn whose readback timed out, saves no context
+// usage. Show the nearest earlier measurement with the model and environment it
+// was taken under, instead of an empty page. Per-turn results are not inherited.
+function withLatestContextUsage(
+  latest: Record<string, unknown> | null,
+  measured: Record<string, unknown> | null,
+): Record<string, unknown> | null {
+  if (!measured || latest?.context_usage) return latest;
+  const { context_usage, execution, environment } = measured;
+  return {
+    ...(execution ? { execution } : {}),
+    ...(environment ? { environment } : {}),
+    ...latest,
+    context_usage,
+  };
 }

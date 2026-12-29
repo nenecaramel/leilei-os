@@ -11,6 +11,7 @@ export type SystemApiDependencies = {
     readConnections(userId: string): Promise<SystemConnections>;
     readDataSummary(userId: string): Promise<SystemDataSummary>;
     readClaudeUsage(userId: string): Promise<ClaudeAccountUsageSnapshot | null>;
+    refreshClaudeUsage(userId: string): Promise<ClaudeAccountUsageSnapshot | null>;
   };
 };
 
@@ -20,7 +21,8 @@ export function createSystemApiRouter(
   const router = Router();
   router.get("/connections", createConnectionsSystemApiHandler(dependencies));
   router.get("/data", createDataSystemApiHandler(dependencies));
-  router.get("/claude-usage", createClaudeUsageSystemApiHandler(dependencies));
+  router.get("/claude-usage", createClaudeUsageSystemApiHandler(dependencies, "readClaudeUsage"));
+  router.post("/claude-usage/refresh", createClaudeUsageSystemApiHandler(dependencies, "refreshClaudeUsage"));
   return router;
 }
 
@@ -53,6 +55,7 @@ export function createDataSystemApiHandler(
 
 export function createClaudeUsageSystemApiHandler(
   dependencies: SystemApiDependencies,
+  method: "readClaudeUsage" | "refreshClaudeUsage",
 ): RequestHandler {
   return async (request, response) => {
     if (!requireWebUser(response, request.webUserId)) return;
@@ -60,7 +63,7 @@ export function createClaudeUsageSystemApiHandler(
       response.json({
         success: true,
         data:
-          await dependencies.systemService.readClaudeUsage(
+          await dependencies.systemService[method](
             request.webUserId!,
           ),
       });

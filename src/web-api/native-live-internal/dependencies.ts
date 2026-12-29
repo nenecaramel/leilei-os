@@ -9,6 +9,7 @@ import type { NativeLiveWorkWaitService } from "../../domains/bridge/relay/nativ
 import type { NativeLiveProviderSessionCleanupService } from "../../domains/bridge/provider-session/native-live-provider-session-cleanup.js";
 import type { NativeLiveManualCompactService } from "../../domains/bridge/turn/native-live-manual-compact.js";
 import type { NativeLiveExternalSessionBridgeService } from "../../domains/bridge/provider-session/native-live-external-session-bridge.js";
+import type { ClaudeAccountUsageRefreshService } from "../../domains/runtime/shared/claude-account-usage-refresh.js";
 import type { NativeLiveAttachmentService } from "../../domains/bridge/attachment/native-live-attachment-service.js";
 
 export type NativeLiveRelayInternalDependencies = {
@@ -62,6 +63,10 @@ export type NativeLiveRelayInternalDependencies = {
   >;
   externalSessionBridgeService?: Pick<
     NativeLiveExternalSessionBridgeService,
+    "reserveNext" | "complete"
+  >;
+  claudeUsageRefreshService?: Pick<
+    ClaudeAccountUsageRefreshService,
     "reserveNext" | "complete"
   >;
   attachmentService?: Pick<

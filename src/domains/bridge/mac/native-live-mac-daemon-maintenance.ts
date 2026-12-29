@@ -1,6 +1,7 @@
 import type {
   NativeLiveDaemonRunOutcome,
   NativeLiveMacDaemonRelayClient,
+  NativeLiveClaudeUsageExecutor,
   NativeLiveExternalSessionExecutor,
   NativeLiveManualCompactExecutor,
   NativeLiveProviderSessionCleanupExecutor,
@@ -11,11 +12,16 @@ import type { NativeLiveMacPersistentExecutor } from "./native-live-mac-persiste
 export async function runDaemonMaintenance(dependencies: {
   listenerInstanceId: string;
   relay: NativeLiveMacDaemonRelayClient;
+  claudeUsageExecutor?: NativeLiveClaudeUsageExecutor | null;
   externalSessionExecutor: NativeLiveExternalSessionExecutor | null;
   manualCompactExecutor: NativeLiveManualCompactExecutor | null;
   providerSessionCleanupExecutor: NativeLiveProviderSessionCleanupExecutor | null;
   persistentExecutor: Partial<Pick<NativeLiveMacPersistentExecutor, "retireSession">> | null;
 }): Promise<NativeLiveDaemonRunOutcome | null> {
+        // Someone is looking at the usage page, so this goes first.
+        const usage = await refreshClaudeUsage(dependencies);
+        if (usage) return usage;
+
         if (
           dependencies.externalSessionExecutor
           && dependencies.relay.reserveExternalSessions
@@ -223,6 +229,53 @@ export async function runDaemonMaintenance(dependencies: {
         }
 
   return null;
+}
+
+// Usage is auxiliary: an older server without this route, or a lost response,
+// must never hold back the work after it.
+async function refreshClaudeUsage(dependencies: {
+  listenerInstanceId: string;
+  relay: NativeLiveMacDaemonRelayClient;
+  claudeUsageExecutor?: NativeLiveClaudeUsageExecutor | null;
+}): Promise<NativeLiveDaemonRunOutcome | null> {
+  const { listenerInstanceId, relay, claudeUsageExecutor } = dependencies;
+  if (
+    !claudeUsageExecutor
+    || !relay.reserveClaudeUsage
+    || !relay.submitClaudeUsageResult
+  ) return null;
+  const request = await relay
+    .reserveClaudeUsage({ listenerInstanceId, dispatchTarget: "claude_code" })
+    .catch(() => null);
+  if (!request) return null;
+
+  const { reservationId } = request;
+  let code: string | null = null;
+  let outcome: Parameters<typeof relay.submitClaudeUsageResult>[0]["outcome"];
+  try {
+    outcome = {
+      status: "success",
+      windows: await claudeUsageExecutor.readClaudeUsage(),
+    };
+  } catch (error) {
+    code = runtimeCodeOf(error) ?? "CLAUDE_USAGE_FAILED";
+    outcome = { status: "failure", failureCode: code };
+  }
+  try {
+    await relay.submitClaudeUsageResult({
+      listenerInstanceId, reservationId, outcome,
+    });
+  } catch {
+    code ??= "DELIVERY_UNKNOWN";
+  }
+  return code
+    ? { outcome: "claude_usage_refresh_failed", reservationId, code }
+    : { outcome: "claude_usage_refreshed", reservationId };
+}
+
+function runtimeCodeOf(error: unknown): string | null {
+  const code = (error as { runtimeCode?: unknown } | null)?.runtimeCode;
+  return typeof code === "string" ? code : null;
 }
 
 function externalSessionFailureCode(error: unknown): string {

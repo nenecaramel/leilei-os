@@ -13,6 +13,7 @@ import {
   normalizeAgentSdkToolPermissionPolicy,
 } from "./agent-sdk-permission.mjs";
 import { normalizeAgentSdkExecutionSelection } from "./agent-sdk-execution-selection.mjs";
+import { readAgentSdkAccountUsage } from "./agent-sdk-account-usage.mjs";
 import { normalizeAgentSdkContextUsage } from "./agent-sdk-context-observability.mjs";
 import { normalizeAgentSdkExecutionReadback } from "./agent-sdk-execution-readback.mjs";
 import {
@@ -316,6 +317,16 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
       desktopSessionsDirectory,
       projectsDirectory: join(configDirectory, "projects"),
       peerDirectory: join(configDirectory, "sessions"),
+    });
+  }
+
+  // Independent of any live turn or session: it owns its own short query.
+  async readAccountUsage(options = {}) {
+    return readAgentSdkAccountUsage({
+      query: await this.#resolveQuery(),
+      cwd: this.cwd,
+      environment: this.environment,
+      ...options,
     });
   }
 

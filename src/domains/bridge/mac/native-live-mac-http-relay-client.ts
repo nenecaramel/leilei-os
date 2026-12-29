@@ -256,6 +256,38 @@ implements NativeLiveMacDaemonRelayClient {
     );
   }
 
+  async reserveClaudeUsage(input: {
+    listenerInstanceId: string;
+    dispatchTarget: "claude_code";
+  }) {
+    const data = await this.reserve("/claude-usage/reserve", {
+      listener_instance_id: input.listenerInstanceId,
+      dispatch_target: input.dispatchTarget,
+    });
+    if (data === null) return null;
+    const record = readRecord(data);
+    if (typeof record.reservationId !== "string") {
+      throw new Error("Claude usage reservation is invalid.");
+    }
+    return { reservationId: record.reservationId };
+  }
+
+  async submitClaudeUsageResult(
+    input: Parameters<
+      NonNullable<NativeLiveMacDaemonRelayClient["submitClaudeUsageResult"]>
+    >[0],
+  ): Promise<void> {
+    await this.post(
+      `/claude-usage/reservations/${encodeURIComponent(input.reservationId)}/result`,
+      {
+        listener_instance_id: input.listenerInstanceId,
+        ...(input.outcome.status === "success"
+          ? { status: "success", windows: input.outcome.windows }
+          : { status: "failure", failure_code: input.outcome.failureCode }),
+      },
+    );
+  }
+
   async reserveExternalSessions(input: {
     listenerInstanceId: string;
     dispatchTarget: "claude_code";
