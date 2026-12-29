@@ -27,19 +27,17 @@ test("Context separates stateless presentation from the existing compact owner",
   assert.match(sheet, /@State private var hasLoadedRuntimeMetadata = false/);
 });
 
-test("expanded presentation and compact coordination match the main baseline", () => {
-  const sheet = readFileSync(root + "ContextOverviewSheet.swift", "utf8");
-  const hashes: Record<string, string> = {"private func compactContext()": "30b1032265bc18c73a3be8785aca0ba7ebe2ef09cfc20d34e2b65784778d748e", "private func manualCompactStatusText(": "f2fa87beee9f1fdb55cab73f0b507a9b8991899c5db836fc3d00a84cca53a4ca", "var body:": "e97099e5857d7d960d9903d6d55bba2b4a1d1e66707e9d95f3af627ce0fef4a9"};
-  for (const marker of ["private func compactContext()", "private func manualCompactStatusText("]) assert.equal(hash(declaration(sheet, marker)), hashes[marker]);
-  function body(file: string) {
-    const value = declaration(readFileSync(root + file, "utf8"), "var body:");
-    return value.slice(value.indexOf("{") + 1, -1);
-  }
-  const expanded = declaration(sheet, "var body:")
-    .replace("ContextUsageSection(metadata: metadata)", body("Context/ContextUsageSection.swift"))
-    .replace(/ContextEnvironmentSection\(\s*metadata: metadata,\s*hasLoadedRuntimeMetadata: hasLoadedRuntimeMetadata\s*\)/, body("Context/ContextEnvironmentSection.swift"))
-    .replaceAll("ContextOverviewFormat.", "");
-  assert.equal(hash(expanded), hashes["var body:"]);
+test("the compact button waits for the server's answer and then refreshes the page", { skip: process.platform !== "darwin" }, () => {
+  const action = declaration(readFileSync(root + "ContextOverviewSheet.swift", "utf8"), "private func compactContext()");
+  assert.match(action, /ContextCompactWait\.finish\(/);
+  assert.match(action, /case \.completed:\s*await appModel\s*\.refreshActiveNativeLiveRuntimeMetadata\(\)/);
+  const dir = mkdtempSync(path.join(os.tmpdir(), "context-compact-"));
+  try {
+    const build = spawnSync("xcrun", ["swiftc", "-parse-as-library", "-module-cache-path", path.join(dir, "cache"), root + "Context/ContextCompactWait.swift", "tests/fixtures/context-compact-wait.swift", "-o", path.join(dir, "check")], { encoding: "utf8", timeout: 120000 });
+    assert.equal(build.status, 0, build.stderr);
+    const run = spawnSync(path.join(dir, "check"), [], { encoding: "utf8", timeout: 60000 });
+    assert.equal(run.status, 0, run.stderr); assert.match(run.stdout, /Compact wait PASS/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("actual Swift Context formatting preserves rounding, clamping, whitespace and locale", { skip: process.platform !== "darwin" }, () => {

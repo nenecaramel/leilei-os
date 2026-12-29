@@ -138,7 +138,9 @@ export async function runDaemonMaintenance(dependencies: {
                 )
                 .at(-1) ?? null;
             try {
-              await dependencies.relay.submitManualCompactResult({
+              // The session is already compacted here. Until the server knows,
+              // the next message resumes a position that no longer continues.
+              await submitCompacted(dependencies.relay, {
                 listenerInstanceId: dependencies.listenerInstanceId,
                 reservationId: compact.reservationId,
                 outcome: {
@@ -288,6 +290,25 @@ function externalSessionFailureCode(error: unknown): string {
     return (error as { runtimeCode: string }).runtimeCode;
   }
   return "SESSION_LIST_FAILED";
+}
+
+const COMPACT_RESULT_RETRY_DELAYS_MS = [1_000, 4_000];
+
+async function submitCompacted(
+  relay: NativeLiveMacDaemonRelayClient,
+  input: Parameters<NonNullable<NativeLiveMacDaemonRelayClient["submitManualCompactResult"]>>[0],
+): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await relay.submitManualCompactResult!(input);
+    } catch (error) {
+      const status = (error as { httpStatus?: unknown } | null)?.httpStatus;
+      const refused = typeof status === "number" && status >= 400 && status < 500;
+      const delay = COMPACT_RESULT_RETRY_DELAYS_MS[attempt];
+      if (refused || delay === undefined) throw error;
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
 }
 
 function manualCompactFailureCode(error: unknown): string {

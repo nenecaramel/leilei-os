@@ -1,14 +1,19 @@
 import { sql } from "drizzle-orm";
 import { nativeSessionHeldByDesktop } from "../../conversation/native-live-conversation-repository.js";
+import { nativeContinuationBinding } from "../../conversation/native-session-continuation-repository.js";
+import { readSendResumeCheckpoint } from "./native-live-resume-checkpoint.js";
 import type { createDatabase } from "../../../database/client.js";
 import type {
   NativeLiveRuntimeContextUsage,
 } from "../protocol/native-live-runtime-protocol.js";
 
 type Database = ReturnType<typeof createDatabase>["db"];
+type Executor = Pick<Database, "execute">;
 
 const REQUEST_TTL_MS = 30_000;
-const RESERVATION_TTL_MS = 60_000;
+// Claude writes the summary while this is held: about two minutes for 450k
+// tokens, five for 800k. Only a Mac that went away reaches the limit.
+const RESERVATION_TTL_MS = 10 * 60_000;
 
 export type NativeLiveManualCompactStatus =
   | "pending"
@@ -96,17 +101,7 @@ export class NativeLiveManualCompactService {
         .catch(() => false)
       ?? false;
     const created = await this.db.transaction(async (tx) => {
-      await tx.execute(sql`
-        UPDATE native_live_manual_compactions
-        SET status = 'expired',
-            failure_code = 'REQUEST_EXPIRED',
-            completed_at = now(),
-            updated_at = now()
-        WHERE user_id = ${input.userId}::uuid
-          AND conversation_id = ${input.conversationId}::uuid
-          AND status = 'pending'
-          AND expires_at <= now()
-      `);
+      await expireCompactions(tx, input.userId);
 
       const active = await tx.execute<{ id: string }>(sql`
         SELECT id
@@ -287,17 +282,7 @@ export class NativeLiveManualCompactService {
     userId: string;
     requestId: string;
   }): Promise<NativeLiveManualCompactReadModel | null> {
-    await this.db.execute(sql`
-      UPDATE native_live_manual_compactions
-      SET status = 'expired',
-          failure_code = 'REQUEST_EXPIRED',
-          completed_at = now(),
-          updated_at = now()
-      WHERE id = ${input.requestId}::uuid
-        AND user_id = ${input.userId}::uuid
-        AND status = 'pending'
-        AND expires_at <= now()
-    `);
+    await expireCompactions(this.db, input.userId);
 
     const rows = await this.db.execute<{
       id: string;
@@ -346,29 +331,25 @@ export class NativeLiveManualCompactService {
         );
       }
 
-      await tx.execute(sql`
-        UPDATE native_live_manual_compactions
-        SET status = 'failed',
-            failure_code = 'RESULT_DELIVERY_UNKNOWN',
-            reserved_by = NULL,
-            reserved_at = NULL,
-            reservation_expires_at = NULL,
-            completed_at = now(),
-            updated_at = now()
-        WHERE user_id = ${input.userId}::uuid
-          AND status = 'reserved'
-          AND reservation_expires_at <= now()
-      `);
+      // The Mac compacts one at a time and asks again only when it is done, so
+      // anything still reserved belongs to a run that ended without a result.
+      await expireCompactions(tx, input.userId, { abandonReserved: true });
 
+      // A message answered since the request moved the head. Compacting the old
+      // position would rewind the session behind that answer.
       await tx.execute(sql`
-        UPDATE native_live_manual_compactions
-        SET status = 'expired',
-            failure_code = 'REQUEST_EXPIRED',
+        UPDATE native_live_manual_compactions AS request
+        SET status = 'stale',
+            failure_code = 'STALE_HEAD',
             completed_at = now(),
             updated_at = now()
-        WHERE user_id = ${input.userId}::uuid
-          AND status = 'pending'
-          AND expires_at <= now()
+        FROM conversations AS conversation
+        WHERE request.user_id = ${input.userId}::uuid
+          AND request.status = 'pending'
+          AND conversation.id = request.conversation_id
+          AND conversation.user_id = request.user_id
+          AND conversation.current_head_message_id
+            IS DISTINCT FROM request.expected_head_message_id
       `);
 
       const rows = await tx.execute<{
@@ -408,13 +389,12 @@ export class NativeLiveManualCompactService {
           request.effective_working_directory
       `);
       const row = rows[0];
-      const checkpoint = row ? await tx.execute<{ provider_checkpoint_id: string | null }>(sql`
-        SELECT provider_checkpoint_id FROM conversation_provider_session_checkpoints
-        WHERE user_id = ${input.userId}::uuid
-          AND canonical_message_id = ${row.source_message_id}::uuid
-          AND provider_session_id = ${row.provider_session_id}
-          AND provider = 'claude_code'
-      `) : [];
+      const cursor = row ? await readCompactCursor(tx, {
+        userId: input.userId,
+        conversationId: row.conversation_id,
+        sourceMessageId: row.source_message_id,
+        providerSessionId: row.provider_session_id,
+      }) : null;
       return row
         ? {
             reservationId: row.id,
@@ -425,7 +405,7 @@ export class NativeLiveManualCompactService {
             providerSessionId: row.provider_session_id,
             effectiveWorkingDirectory:
               row.effective_working_directory,
-            providerCheckpointId: checkpoint[0]?.provider_checkpoint_id ?? null,
+            providerCheckpointId: cursor?.checkpointId ?? null,
           }
         : null;
     });
@@ -445,6 +425,7 @@ export class NativeLiveManualCompactService {
         provider_session_id: string;
         status: NativeLiveManualCompactStatus;
         reserved_by: string | null;
+        saved_checkpoint_id: string | null;
       }>(sql`
         SELECT
           conversation_id,
@@ -452,7 +433,8 @@ export class NativeLiveManualCompactService {
           source_message_id,
           provider_session_id,
           status,
-          reserved_by
+          reserved_by,
+          result->>'providerCheckpointId' AS saved_checkpoint_id
         FROM native_live_manual_compactions
         WHERE id = ${input.reservationId}::uuid
           AND user_id = ${input.userId}::uuid
@@ -460,6 +442,14 @@ export class NativeLiveManualCompactService {
         LIMIT 1
       `);
       const current = rows[0];
+      // The Mac resends a result whose answer it never received.
+      if (
+        current?.status === "completed"
+        && input.outcome.status === "success"
+        && current.saved_checkpoint_id
+        && current.saved_checkpoint_id
+          === input.outcome.result.providerCheckpointId
+      ) return "completed" as const;
       if (
         !current
         || current.status !== "reserved"
@@ -529,15 +519,13 @@ export class NativeLiveManualCompactService {
         return "stale" as const;
       }
 
-      const checkpoint = await tx.execute<{ provider_checkpoint_id: string | null }>(sql`
-        SELECT provider_checkpoint_id FROM conversation_provider_session_checkpoints
-        WHERE user_id = ${input.userId}::uuid
-          AND canonical_message_id = ${current.source_message_id}::uuid
-          AND provider = 'claude_code'
-          AND provider_session_id = ${current.provider_session_id}
-        FOR UPDATE
-      `);
-      if (checkpoint[0]?.provider_checkpoint_id && !input.outcome.result.providerCheckpointId) {
+      const cursor = await readCompactCursor(tx, {
+        userId: input.userId,
+        conversationId: current.conversation_id,
+        sourceMessageId: current.source_message_id,
+        providerSessionId: current.provider_session_id,
+      });
+      if (cursor?.checkpointId && !input.outcome.result.providerCheckpointId) {
         await tx.execute(sql`
           UPDATE native_live_manual_compactions
           SET status = 'failed', failure_code = 'NO_PROVIDER_SESSION',
@@ -584,6 +572,41 @@ export class NativeLiveManualCompactService {
           "RESERVATION_CONFLICT",
           "Manual compact checkpoint is no longer valid.",
         );
+      }
+
+      const nextCheckpointId =
+        input.outcome.result.providerCheckpointId;
+      if (cursor?.checkpointId && nextCheckpointId) {
+        if (cursor.atHandoff) {
+          // Until the first turn after a switch from Desktop, sends resume the
+          // checkpoint the switch recorded, so it moves with the compaction.
+          await tx.execute(sql`
+            UPDATE conversations
+            SET provider_metadata = jsonb_set(
+                  provider_metadata,
+                  '{nativeSessionSource,checkpointId}',
+                  to_jsonb(${nextCheckpointId}::text)
+                )
+            WHERE id = ${current.conversation_id}::uuid
+              AND user_id = ${input.userId}::uuid
+          `);
+        }
+        // A message sent meanwhile waits for the Mac with the resume point from
+        // before the summary. It continues from the compacted session instead.
+        await tx.execute(sql`
+          UPDATE native_live_turn_preparations
+          SET parent_provider_checkpoint_id = ${nextCheckpointId},
+              updated_at = now()
+          WHERE user_id = ${input.userId}::uuid
+            AND conversation_id = ${current.conversation_id}::uuid
+            AND operation = 'send'
+            AND runtime_mode = 'resume'
+            AND status = 'prepared'
+            AND dispatch_status IN ('staged', 'pending')
+            AND execution_started_at IS NULL
+            AND parent_provider_session_id = ${current.provider_session_id}
+            AND parent_provider_checkpoint_id = ${cursor.checkpointId}
+        `);
       }
 
       const lineage = await tx.execute<{ canonical_message_id: string }>(sql`
@@ -674,6 +697,84 @@ export class NativeLiveManualCompactService {
       return "completed" as const;
     });
   }
+}
+
+async function expireCompactions(
+  executor: Executor,
+  userId: string,
+  options: { abandonReserved?: boolean } = {},
+): Promise<void> {
+  await executor.execute(sql`
+    UPDATE native_live_manual_compactions
+    SET status = CASE status WHEN 'pending' THEN 'expired' ELSE 'failed' END,
+        failure_code = CASE status
+          WHEN 'pending' THEN 'REQUEST_EXPIRED'
+          ELSE 'RESULT_DELIVERY_UNKNOWN'
+        END,
+        reserved_by = NULL,
+        reserved_at = NULL,
+        reservation_expires_at = NULL,
+        completed_at = now(),
+        updated_at = now()
+    WHERE user_id = ${userId}::uuid
+      AND (
+        (status = 'pending' AND expires_at <= now())
+        OR (
+          status = 'reserved'
+          AND (
+            ${options.abandonReserved === true}
+            OR reservation_expires_at <= now()
+          )
+        )
+      )
+  `);
+}
+
+/** Where the next send would resume, which is what a compaction must continue. */
+async function readCompactCursor(
+  executor: Executor,
+  input: {
+    userId: string;
+    conversationId: string;
+    sourceMessageId: string;
+    providerSessionId: string;
+  },
+): Promise<{ checkpointId: string | null; atHandoff: boolean } | null> {
+  const [row] = await executor.execute<{
+    checkpoint_id: string | null;
+    head: string | null;
+    metadata: Record<string, unknown>;
+  }>(sql`
+    SELECT
+      cp.provider_checkpoint_id AS checkpoint_id,
+      c.current_head_message_id AS head,
+      c.provider_metadata AS metadata
+    FROM conversation_provider_session_checkpoints AS cp
+    JOIN conversations AS c
+      ON c.id = cp.conversation_id AND c.user_id = cp.user_id
+    WHERE cp.user_id = ${input.userId}::uuid
+      AND cp.conversation_id = ${input.conversationId}::uuid
+      AND cp.canonical_message_id = ${input.sourceMessageId}::uuid
+      AND cp.provider_session_id = ${input.providerSessionId}
+      AND cp.provider = 'claude_code'
+    FOR UPDATE OF cp
+  `);
+  if (!row) return null;
+  const binding = nativeContinuationBinding(row.metadata);
+  const atHandoff = binding !== null
+    && binding.headMessageId === row.head
+    && binding.sessionId === input.providerSessionId;
+  if (atHandoff && binding.checkpointId !== row.checkpoint_id) {
+    return { checkpointId: binding.checkpointId, atHandoff };
+  }
+  return {
+    checkpointId: await readSendResumeCheckpoint(executor, {
+      userId: input.userId,
+      conversationId: input.conversationId,
+      canonicalMessageId: input.sourceMessageId,
+    }) ?? row.checkpoint_id,
+    atHandoff,
+  };
 }
 
 function readModel(row: {

@@ -38,7 +38,9 @@ struct ContextOverviewSheet: View {
                         )
 
                         Text(
-                            "Compresses the current Claude context without changing canonical chat history."
+                            isCompacting
+                                ? "Long chats can take a few minutes. Messages you send meanwhile are answered right after."
+                                : "Compresses the current Claude context without changing canonical chat history."
                         )
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -104,36 +106,35 @@ struct ContextOverviewSheet: View {
         }
 
         do {
-            var request =
+            let created =
                 try await appModel.api.createNativeLiveManualCompact(
                     conversationID: conversationID
                 )
-
-            for _ in 0..<80 {
-                switch request.status {
-                case .completed:
-                    await appModel
-                        .refreshActiveNativeLiveRuntimeMetadata()
-                    return
-
-                case .failed, .stale, .expired:
-                    compactError =
-                        request.failureCode
-                        ?? manualCompactStatusText(request.status)
-                    return
-
-                case .pending, .reserved:
-                    try await Task.sleep(
-                        for: .milliseconds(500)
+            let request = try await ContextCompactWait.finish(
+                created,
+                isDone: {
+                    $0.status != .pending && $0.status != .reserved
+                },
+                pause: { try await Task.sleep(for: .seconds(1)) },
+                read: {
+                    try await appModel.api.nativeLiveManualCompact(
+                        requestID: $0.id
                     )
-                    request =
-                        try await appModel.api.nativeLiveManualCompact(
-                            requestID: request.id
-                        )
                 }
-            }
+            )
 
-            compactError = "Manual compact timed out."
+            switch request.status {
+            case .completed:
+                await appModel
+                    .refreshActiveNativeLiveRuntimeMetadata()
+            case .failed:
+                compactError =
+                    request.failureCode
+                    ?? manualCompactStatusText(request.status)
+            case .stale, .expired, .pending, .reserved:
+                compactError =
+                    manualCompactStatusText(request.status)
+            }
         } catch {
             compactError = error.localizedDescription
         }
