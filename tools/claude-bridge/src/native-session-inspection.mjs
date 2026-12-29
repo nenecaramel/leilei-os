@@ -94,7 +94,20 @@ export async function nativeSessionLocations(projectsDirectory) {
   return locations;
 }
 
-async function discoverDesktopNativeSessions({ desktopSessionsDirectory, projectsDirectory, peerDirectory, probeProcessStart, historyMode }) {
+// A reply that is just being saved, or an open Desktop updating its index,
+// changes a file mid-read. That passes within a moment; read again.
+async function inspectSettledSession(input, sleep) {
+  for (let index = 0; ; index++) {
+    try { return await inspectDesktopNativeSession(input); }
+    catch (error) {
+      if (index >= 4 || !["NATIVE_INSPECTION_CHANGED", "NATIVE_FILE_CHANGED_DURING_READ"].includes(nativeInspectionErrorCode(error))) throw error;
+      await sleep(500);
+    }
+  }
+}
+
+async function discoverDesktopNativeSessions({ desktopSessionsDirectory, projectsDirectory, peerDirectory, probeProcessStart, historyMode,
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) }) {
   const locations = await nativeSessionLocations(projectsDirectory);
   const sessions = [];
   for (const account of await sortedEntries(desktopSessionsDirectory)) {
@@ -123,7 +136,7 @@ async function discoverDesktopNativeSessions({ desktopSessionsDirectory, project
           const candidates = locations.get(metadata.cliSessionId) ?? [];
           if (candidates.length === 0) throw fail("DESKTOP_NATIVE_SESSION_UNAVAILABLE");
           if (candidates.length !== 1) throw fail("AMBIGUOUS_NATIVE_SESSION_LOCATION");
-          const result = await inspectDesktopNativeSession({ indexFile, projectDirectory: candidates[0], peerDirectory, probeProcessStart, historyMode, followNativeContinuation: historyMode === "continuation" });
+          const result = await inspectSettledSession({ indexFile, projectDirectory: candidates[0], peerDirectory, probeProcessStart, historyMode, followNativeContinuation: historyMode === "continuation" }, sleep);
           if (result.desktopSessionId !== desktopSessionId) throw fail("DESKTOP_INDEX_IDENTITY_MISMATCH");
           sessions.push({ inspection: result, indexFile, projectDirectory: candidates[0], providerSessionId });
         } catch (error) {
