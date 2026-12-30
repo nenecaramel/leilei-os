@@ -148,7 +148,7 @@ test(
     assert.equal(initialSchedule.epochId, sourceUserMessageId);
     assert.equal(initialSchedule.longIdleConsumed, false);
     const replyDelay = Date.parse(initialSchedule.longIdleDueAt) - now.getTime();
-    assert.ok(replyDelay > 89 * 60_000 && replyDelay <= 120 * 60_000, String(replyDelay));
+    assert.ok(replyDelay > 39 * 60_000 && replyDelay <= 50 * 60_000, String(replyDelay));
     const tooEarly = await silence.fire({ userId: user.id, epochId: initialSchedule.epochId, slot: "long_idle" });
     assert.equal(tooEarly.outcome, "ignored", "no wake follows a reply right away");
 
@@ -180,7 +180,7 @@ test(
     );
     assert.match(
       shortPreparation.prompt,
-      /^\[wake · \+\d+h \d+m · no reply\]$/u,
+      /^\[wake · \+(?:4\d|50)m · no reply\]$/u,
     );
 
     const quiet = await coordinator.finalize(user.id, {
@@ -239,11 +239,11 @@ test(
     assert.ok(afterQuietSchedule);
     assert.equal(afterQuietSchedule.longIdleConsumed, false);
 
-    // The recurring wake rides the long slot on the wire: 90–120 minutes after
+    // The recurring wake rides the long slot on the wire: 40–50 minutes after
     // the later of the last assistant message and the last wake (the quiet one).
     const quietAt = now.getTime();
     const firstDelay = Date.parse(afterQuietSchedule.longIdleDueAt) - quietAt;
-    assert.ok(firstDelay >= 90 * 60_000 && firstDelay <= 120 * 60_000, String(firstDelay));
+    assert.ok(firstDelay >= 40 * 60_000 && firstDelay <= 50 * 60_000, String(firstDelay));
     now = new Date(afterQuietSchedule.longIdleDueAt);
     const firstIdle = await silence.fire({
       userId: user.id,
@@ -284,7 +284,7 @@ test(
     assert.ok(afterFirstIdle);
     assert.equal(afterFirstIdle.longIdleConsumed, false, "a quiet wake schedules the next one");
     const secondDelay = Date.parse(afterFirstIdle.longIdleDueAt) - now.getTime();
-    assert.ok(secondDelay >= 90 * 60_000 && secondDelay <= 120 * 60_000, String(secondDelay));
+    assert.ok(secondDelay >= 40 * 60_000 && secondDelay <= 50 * 60_000, String(secondDelay));
 
     now = new Date(afterFirstIdle.longIdleDueAt);
     const long = await silence.fire({

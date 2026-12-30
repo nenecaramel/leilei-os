@@ -124,7 +124,7 @@ pnpm wake off
 pnpm wake status
 ```
 
-This persistent local switch controls only silence wakes: one every 90–120
+This persistent local switch controls only silence wakes: one every 40–50
 minutes (at most 64) after the later of Claude's last message and the last wake. It does not change
 normal chat, Cron/Monitor/Bash jobs, Mind recall, or Railway configuration.
 The commands need no credentials. Default is ON; the private marker is

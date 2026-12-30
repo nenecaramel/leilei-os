@@ -72,9 +72,9 @@ test("one list names the slots the Mac may fire", () => {
   for (const retired of ["post_turn_idle", "mid_idle", "concern", "idle_1", "", null]) assert.equal(isSilenceWakeSlot(retired), false);
 });
 
-// Owner's choice (12/30): wake every 90–120 minutes from the later of Claude's
+// Owner's choice (12/30): wake every 40–50 minutes from the later of Claude's
 // last message and the last wake, until she replies. The wire keeps the long slot.
-test("each recurring wake lands 90–120 minutes after the last activity with stable per-wake jitter", () => {
+test("each recurring wake lands 40–50 minutes after the last activity with stable per-wake jitter", () => {
   const epochId = "44444444-4444-4444-8444-444444444444";
   const lastActivityAt = new Date("2026-10-04T01:01:00.000Z");
   const delays = Array.from({ length: 64 }, (_, index) => {
@@ -82,8 +82,8 @@ test("each recurring wake lands 90–120 minutes after the last activity with st
     assert.deepEqual(due, recurringIdleDueAt({ epochId, sequence: index + 1, lastActivityAt }));
     return due.getTime() - lastActivityAt.getTime();
   });
-  for (const delay of delays) assert.ok(delay >= 90 * 60_000 && delay <= 120 * 60_000, String(delay));
-  assert.ok(Math.min(...delays) < 98 * 60_000 && Math.max(...delays) > 112 * 60_000, "the jitter spans the window");
+  for (const delay of delays) assert.ok(delay >= 40 * 60_000 && delay <= 50 * 60_000, String(delay));
+  assert.ok(Math.min(...delays) < 43 * 60_000 && Math.max(...delays) > 47 * 60_000, "the jitter spans the window");
 });
 
 test("recurring wakes are numbered per silence epoch and stop at the safety limit", () => {

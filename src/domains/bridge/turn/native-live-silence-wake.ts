@@ -54,11 +54,11 @@ export type NativeLiveSilenceWakeFireResult =
       schedule: NativeLiveSilenceWakeSchedule | null;
     };
 
-// Recurring wake (owner's choice, 12/30): every 90–120 minutes after the later of
+// Recurring wake (owner's choice, 12/30): every 40–50 minutes after the later of
 // Claude's last message and the last wake, until she replies. There is no
 // separate wake right after a reply. The limit is only a backstop.
-const RECURRING_IDLE_MIN_MS = 90 * 60_000;
-const RECURRING_IDLE_SPAN_MS = 30 * 60_000;
+const RECURRING_IDLE_MIN_MS = 40 * 60_000;
+const RECURRING_IDLE_SPAN_MS = 10 * 60_000;
 export const RECURRING_IDLE_LIMIT = 64;
 
 export function recurringIdleDueAt(input: {
