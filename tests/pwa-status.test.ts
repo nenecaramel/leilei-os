@@ -22,6 +22,7 @@ function installDom() {
     "document",
     "navigator",
     "React",
+    "IS_REACT_ACT_ENVIRONMENT",
   ]) {
     previous.set(
       key,
@@ -35,6 +36,8 @@ function installDom() {
       value:
         key === "React"
           ? React
+          : key === "IS_REACT_ACT_ENVIRONMENT"
+          ? true
           : dom.window[key as keyof Window],
     });
   }
@@ -47,6 +50,7 @@ function installDom() {
         "document",
         "navigator",
         "React",
+        "IS_REACT_ACT_ENVIRONMENT",
       ]) {
         const descriptor = previous.get(key);
         if (descriptor) {
@@ -67,10 +71,11 @@ function installDom() {
   };
 }
 
-const waitForPaint = () =>
-  new Promise((resolve) =>
-    setTimeout(resolve, 30),
-  );
+// act returns once React has committed the work, however slow the machine is.
+const commit = (work: () => void) =>
+  React.act(async () => {
+    work();
+  });
 
 test("PWA status shows offline state and explicit update action", async () => {
   const env = installDom();
@@ -89,12 +94,13 @@ test("PWA status shows offline state and explicit update action", async () => {
   store.markUpdateAvailable();
 
   const root = createRoot(container);
-  root.render(
-    React.createElement(PwaStatus, {
-      store,
-    }),
+  await commit(() =>
+    root.render(
+      React.createElement(PwaStatus, {
+        store,
+      }),
+    ),
   );
-  await waitForPaint();
 
   const text = container.textContent ?? "";
   assert.match(text, /暂时离线/);
@@ -110,8 +116,7 @@ test("PWA status shows offline state and explicit update action", async () => {
       "[data-pwa-update]",
     );
   assert.ok(button);
-  button.click();
-  await waitForPaint();
+  await commit(() => button.click());
   assert.equal(updates, 1);
   assert.equal(
     container.querySelector("[data-pwa-update]"),
@@ -119,8 +124,7 @@ test("PWA status shows offline state and explicit update action", async () => {
   );
   assert.doesNotMatch(container.textContent ?? "", /Leilei OS 有新版本/);
 
-  root.unmount();
-  await waitForPaint();
+  await commit(() => root.unmount());
   env.restore();
 });
 
@@ -135,12 +139,13 @@ test("PWA status renders nothing when online and current", async () => {
     online: true,
   });
   const root = createRoot(container);
-  root.render(
-    React.createElement(PwaStatus, {
-      store,
-    }),
+  await commit(() =>
+    root.render(
+      React.createElement(PwaStatus, {
+        store,
+      }),
+    ),
   );
-  await waitForPaint();
 
   assert.equal(
     container.querySelector(
@@ -149,8 +154,7 @@ test("PWA status renders nothing when online and current", async () => {
     null,
   );
 
-  root.unmount();
-  await waitForPaint();
+  await commit(() => root.unmount());
   env.restore();
 });
 
