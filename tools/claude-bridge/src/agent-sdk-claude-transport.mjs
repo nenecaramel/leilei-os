@@ -138,6 +138,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
       requireCheckpoint: (...args) => this.#checkpoints.requireCheckpoint(...args),
       validateLocalResumeTail: (...args) => this.#checkpoints.validateLocalResumeTail(...args),
       validateLocalRewindTail: (...args) => this.#checkpoints.validateLocalRewindTail(...args),
+      showCheckpointAgain: (...args) => this.#checkpoints.showCheckpointAgain(...args),
       resolveQuery: (...args) => this.#resolveQuery(...args),
       checkpointEntries: (...args) => this.#checkpoints.checkpointEntries(...args),
     }, options, restore);
@@ -210,6 +211,7 @@ export class AgentSdkClaudeTransport extends ClaudeTransport {
       resolveQuery: (...args) => this.#resolveQuery(...args),
       validateLocalResumeTail: (...args) => this.#checkpoints.validateLocalResumeTail(...args),
       validateLocalRewindTail: (...args) => this.#checkpoints.validateLocalRewindTail(...args),
+      showCheckpointAgain: (...args) => this.#checkpoints.showCheckpointAgain(...args),
       completePortability: (...args) => this.#checkpoints.completePortability(...args),
       completedCheckpoint: (...args) => this.#checkpoints.completedCheckpoint(...args),
     }, prompt, options);

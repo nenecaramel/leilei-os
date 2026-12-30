@@ -91,6 +91,12 @@ native session file, and once more when a turn that starts a new line commits:
    Before that turn starts, a short process asks Claude Code to record what is
    taken back (`rewind_conversation`), so Desktop hides it too; a turn goes ahead
    when that fails.
+   Claude Code finds that message by the first 24 characters of its id, which a
+   silence wake shares with the message it followed, so a wake is never the one
+   asked for: one right before an edited message stays visible in Desktop.
+   `resumeSessionAt` finds only what the last recorded rewind left in view. A turn
+   whose checkpoint is not (the edit after a rewind never started) first appends
+   one `last-prompt` record that points at the latest message again.
    No edit or retry copies a transcript any more. The Mac only rewinds
    over records written by LeileiOS (`entrypoint = 'sdk-ts'`) and never past the
    latest compact boundary. Wake prepares with `runtime_mode = 'fork'`

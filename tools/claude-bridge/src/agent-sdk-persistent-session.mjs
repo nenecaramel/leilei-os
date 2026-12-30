@@ -65,7 +65,9 @@ export async function openAgentSdkPersistentSession(owner, checkpoints, options 
           assertLive("input");
           if (targetId) await markNativeRewind({ queryImpl, sessionId: restore.sessionId, targetId, lastId, cwd: owner.cwd, environment: owner.environment });
         }
-        await validateRestoreTail();
+        const { entries } = await validateRestoreTail();
+        assertLive("input");
+        await checkpoints.showCheckpointAgain(restore.sessionId, restore.checkpointId, entries);
         assertLive("input");
         startupReady = new Promise((resolve, reject) => {
           rejectStartup = reject;
