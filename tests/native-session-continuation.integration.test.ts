@@ -72,6 +72,51 @@ test('continuation attaches an empty UI and first send resumes the exact native 
   await assert.rejects(f.attach(), { code: 'NATIVE_CONVERSATION_BUSY' });
 }));
 
+test('input binding survives a lease renewal that commits while it runs', { skip: !enabled, timeout: 20_000 }, async () => fixture(async f => {
+  await f.attach();
+  const result = await new DrizzleNativeLiveBackendTurnPort(f.db).prepareSend({ prepareId: randomUUID(), userId: f.input.userId, requestId: randomUUID(),
+    conversationId: f.input.conversationId, expectedHeadMessageId: null, text: 'synthetic raced input', attachmentIds: [], executionSelection: null });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const [p] = await f.db.execute(sql`SELECT * FROM native_live_turn_preparations WHERE conversation_id = ${f.input.conversationId}::uuid`);
+  const listener = randomUUID(), later = new Date(Date.now() + 600_000);
+  await f.db.insert(nativeLiveRuntimeListenerLeases).values({ userId: f.input.userId, dispatchTarget: 'claude_code', listenerInstanceId: listener, leaseExpiresAt: later });
+  await f.db.update(nativeLiveTurnPreparations).set({ dispatchStatus: 'executing', executionStartedAt: new Date(), reservedBy: listener,
+    reservedAt: new Date(), reservationExpiresAt: later }).where(eq(nativeLiveTurnPreparations.id, p.id));
+  const { bindNativeLiveInput } = await import('../src/domains/bridge/relay/native-live-input-binding.js');
+  const binding = { userId: f.input.userId, listenerInstanceId: listener, reservationId: p.id, requestId: p.request_id,
+    conversationId: f.input.conversationId, runtimeMode: 'resume' as const, canonicalUserMessageId: p.canonical_user_message_id,
+    parentProviderSessionId: f.input.sessionId, parentProviderCheckpointId: f.input.checkpointId };
+  for (const phase of ['queued', 'started'] as const) {
+    let bound!: ReturnType<typeof bindNativeLiveInput>;
+    await f.db.transaction(async (renewal: any) => {
+      const [holder] = await renewal.execute(sql`SELECT pg_backend_pid() AS pid`);
+      await renewal.update(nativeLiveRuntimeListenerLeases).set({ leaseExpiresAt: later }).where(eq(nativeLiveRuntimeListenerLeases.userId, f.input.userId));
+      bound = bindNativeLiveInput(f.db, { ...binding, phase });
+      bound.catch(() => {}); // Asserted below, once the renewal has committed.
+      // The binding holds its snapshot and waits for this very row.
+      for (;;) {
+        const [waiting] = await f.db.execute(sql`SELECT 1 FROM pg_stat_activity WHERE ${holder.pid}::int = ANY(pg_blocking_pids(pid))`);
+        if (waiting) break;
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+    });
+    assert.deepEqual(await bound, { userMessageId: p.canonical_user_message_id, parentProviderCheckpointId: f.input.checkpointId }, phase);
+  }
+}));
+
+test('input binding retries only a transaction conflict, and only twice', async () => {
+  const { bindNativeLiveInput } = await import('../src/domains/bridge/relay/native-live-input-binding.js');
+  const attempts = async (error: Error) => {
+    let calls = 0;
+    const db = { transaction: async () => { calls += 1; throw error; } };
+    await assert.rejects(bindNativeLiveInput(db as never, {} as never), (caught: unknown) => caught === error);
+    return calls;
+  };
+  assert.equal(await attempts(Object.assign(new Error('serialization'), { code: '40001' })), 3);
+  assert.equal(await attempts(new Error('wrapped deadlock', { cause: { code: '40P01' } })), 3);
+  assert.equal(await attempts(Object.assign(new Error('unavailable'), { code: '57P01' })), 1);
+});
+
 test('continuation input binding keeps exact identity, source and lease fences before and after queueing', { skip: !enabled }, async t => {
   const { bindNativeLiveInput } = await import('../src/domains/bridge/relay/native-live-input-binding.js');
   for (const phase of ['queued', 'started'] as const) {

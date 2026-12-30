@@ -42,6 +42,20 @@ export async function checkQueuedNativeLiveInput(db: Pick<Database, "execute">, 
  * same head/lease lock as background publication; never move a published row.
  */
 export async function bindNativeLiveInput(db: Database, input: NativeLiveInputBindingRequest & { userId: string }): Promise<NativeLiveInputBinding | null> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await bindOnce(db, input); }
+    catch (error) {
+      // The Mac renews its lease on a timer, on the row this transaction reads.
+      // A renewal that commits in between aborts the binding with nothing
+      // written; giving up here would fail a turn Claude goes on to answer.
+      const cause = error as { code?: string; cause?: { code?: string } }; const code = cause.code ?? cause.cause?.code;
+      if (attempt < 2 && (code === "40001" || code === "40P01")) continue;
+      throw error;
+    }
+  }
+}
+
+function bindOnce(db: Database, input: NativeLiveInputBindingRequest & { userId: string }): Promise<NativeLiveInputBinding | null> {
   return db.transaction(async tx => {
     await tx.execute(sql`SET LOCAL statement_timeout='5s'`);
     await tx.execute(sql`SET LOCAL lock_timeout='2s'`);
