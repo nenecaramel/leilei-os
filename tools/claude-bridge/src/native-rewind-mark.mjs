@@ -1,3 +1,32 @@
+import { appendFile, access, readdir } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/** Whether the last rewind on record leaves this checkpoint out of the view
+ * Claude Code resumes. Records written after a rewind start a branch of their
+ * own, and Claude Code then shows that one. */
+export function hiddenByRewind(entries, chainEntries, checkpointId) {
+  const cut = entries.findLastIndex(entry => entry?.type === "last-prompt" && entry.rewound === true);
+  if (cut < 0 || chainEntries(entries.slice(cut + 1)).length > 0) return false;
+  const parents = new Map(chainEntries(entries).map(entry => [entry.uuid, entry.parentUuid]));
+  let id = entries.findLast(entry => entry?.type === "last-prompt" && typeof entry.leafUuid === "string")?.leafUuid;
+  for (const seen = new Set(); id && id !== checkpointId && !seen.has(id); id = parents.get(id)) seen.add(id);
+  return id !== checkpointId;
+}
+
+/** Points the transcript at one of its own records again, the way Claude Code
+ * does. Nothing already in the file changes. */
+export async function pointAtRecord({ sessionId, leafUuid, environment }) {
+  const projects = join(environment.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "projects");
+  const files = [];
+  for (const name of await readdir(projects)) {
+    const file = join(projects, name, `${sessionId}.jsonl`);
+    if (await access(file).then(() => true, () => false)) files.push(file);
+  }
+  if (files.length !== 1) throw new Error("The session's transcript is not in exactly one place.");
+  await appendFile(files[0], `${JSON.stringify({ type: "last-prompt", leafUuid, sessionId })}\n`);
+}
+
 /** Asks Claude Code itself to take back everything from one prompt on. It
  * records that in the transcript, and Desktop then hides those messages;
  * resuming at an earlier checkpoint alone leaves them on its screen. The short

@@ -9,6 +9,7 @@ import {
 } from "./agent-sdk-transport-support.mjs";
 import { isImageSourceNotice, isPlainUserInput } from "./user-message-content.mjs";
 import { isDesktopWindowNote } from "./desktop-window-note.mjs";
+import { hiddenByRewind, pointAtRecord } from "./native-rewind-mark.mjs";
 
 /**
  * The local SDK transcript as the transport's source of truth: reading it,
@@ -76,6 +77,11 @@ export class AgentSdkLocalCheckpoints {
       throw runtimeError("Edit cannot rewind past the latest native compaction.", { runtimeCode: "PROVIDER_SESSION_CONFLICT" });
     }
     const byId = new Map(this.chainEntries(verified.prefix).map(entry => [entry.uuid, entry]));
+    // Claude Code looks a message up by the first 24 characters of its id and
+    // takes the earliest match. A wake shares them with the message it followed,
+    // so asking for the wake would take back everything since that message.
+    const firstMatch = new Map();
+    for (const { uuid } of byId.values()) if (!firstMatch.has(uuid.slice(0, 24))) firstMatch.set(uuid.slice(0, 24), uuid);
     const prompts = [];
     for (let id = tailId; id !== checkpointId; id = byId.get(id).parentUuid) {
       const entry = byId.get(id);
@@ -83,7 +89,20 @@ export class AgentSdkLocalCheckpoints {
       if (entry.type === "user" && entry.entrypoint === "sdk-ts" && !entry.isMeta && isPlainUserInput(entry.message?.content)) prompts.push(id);
     }
     // Newest first: the prompts this rewind takes back.
-    return { targetId: prompts.at(-1) ?? null, lastId: prompts[0] ?? null };
+    return { targetId: prompts.findLast(id => firstMatch.get(id.slice(0, 24)) === id) ?? null, lastId: prompts[0] ?? null, entries: allEntries };
+  }
+
+  // resumeSessionAt finds only what the last recorded rewind left in view. When
+  // the turn after a rewind never started, or the rewind went further than
+  // asked, the canonical checkpoint is out of view and every later turn would
+  // fail. Takes the entries the tail was just validated on; the turn itself
+  // reports it when this does not work.
+  async showCheckpointAgain(sessionId, checkpointId, entries) {
+    try {
+      const chain = list => this.chainEntries(list);
+      if (hiddenByRewind(entries, chain, checkpointId)) await pointAtRecord({
+        sessionId, leafUuid: chain(entries).at(-1).uuid, environment: this.owner.environment });
+    } catch { /* The start of the turn decides. */ }
   }
 
   async validateLocalResumeTail(sessionId, checkpointId, userMessageUuid, failedUserMessageUuids) {
@@ -138,6 +157,7 @@ export class AgentSdkLocalCheckpoints {
     }
     // A failed/interrupted tail for this exact canonical user UUID is the
     // existing re-delivery case, not a different Desktop conversation turn.
+    return { entries: allEntries };
   }
 
   async requireCheckpoint(

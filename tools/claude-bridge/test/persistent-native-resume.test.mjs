@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { AgentSdkClaudeTransport } from '../src/agent-sdk-claude-transport.mjs';
 const sid='11111111-1111-4111-8111-111111111111', cp='22222222-2222-4222-8222-222222222222', prior='33333333-3333-4333-8333-333333333333', inputId='44444444-4444-4444-8444-444444444444';
 const spec={sessionId:sid,checkpointId:cp,inputId,source:'task-notification',timeoutMs:50};
 function queue(){let waiter,ended=false;const values=[];return {push(value){if(waiter){const w=waiter;waiter=null;w({value,done:false});}else values.push(value);},end(){ended=true;waiter?.({done:true});},[Symbol.asyncIterator](){return {next(){return values.length?Promise.resolve({value:values.shift(),done:false}):ended?Promise.resolve({done:true}):new Promise(r=>{waiter=r;});}};}};}
-function fixture({identity=sid,initIdentity=sid,missingReceipt=false,failClose=false,loadQuery=null,sessionStore=null,local=true}={}){
+function fixture({identity=sid,initIdentity=sid,missingReceipt=false,failClose=false,loadQuery=null,sessionStore=null,local=true,environment={}}={}){
  let constructed;const started=new Promise(r=>{constructed=r;});
  const output=queue(),inputs=[],admissions=[];let calls=0,closed=0,options;
  const entries=[{type:'user',uuid:prior,parentUuid:null,sessionId:sid,message:{role:'user',content:'synthetic'}},{type:'assistant',uuid:cp,parentUuid:prior,sessionId:sid,message:{role:'assistant',content:[]}}];
@@ -17,7 +20,7 @@ function fixture({identity=sid,initIdentity=sid,missingReceipt=false,failClose=f
   (async()=>{for await(const input of prompt){inputs.push(input);output.push({type:'command_lifecycle',state:'queued',command_uuid:input.uuid,session_id:sid});output.push({type:'system',subtype:'init',session_id:initIdentity});output.push({type:'result',subtype:'success',session_id:initIdentity,user_message_uuid:input.uuid});}})();
   return {close(){closed++;if(failClose){failClose=false;throw Error('synthetic close failure');}output.end();},async *[Symbol.asyncIterator](){yield* output;}};
  };
- const transport=new AgentSdkClaudeTransport({environment:{},cwd:'/synthetic',queryImpl:loadQuery?null:queryImpl,...(loadQuery?{loadQuery}:{}),sessionStore,sessionMessagesImpl:async()=>local?[{}]:[],importSessionToStoreImpl:async(_id,store)=>{await store.append({sessionId:sid},entries);}});
+ const transport=new AgentSdkClaudeTransport({environment,cwd:'/synthetic',queryImpl:loadQuery?null:queryImpl,...(loadQuery?{loadQuery}:{}),sessionStore,sessionMessagesImpl:async()=>local?[{}]:[],importSessionToStoreImpl:async(_id,store)=>{await store.append({sessionId:sid},entries);}});
  const opts={authorize:async context=>{admissions.push(context);return true;},onBackgroundResult:async()=>{}};
  return {transport,marks,set mark(value){mark=value;},entries,output,inputs,admissions,queryImpl,opts,started,get calls(){return calls;},get closed(){return closed;},get options(){return options;},open(extra={}){return transport.restorePersistentSession(spec,{...opts,...extra});}};
 }
@@ -107,6 +110,40 @@ test('a mark that never answers is given up',async()=>{
  const {markNativeRewind}=await import('../src/native-rewind-mark.mjs');let closed=0;
  const query={request:()=>new Promise(()=>{}),close(){closed++;},async *[Symbol.asyncIterator](){await new Promise(()=>{});}};
  assert.equal(await markNativeRewind({queryImpl:()=>query,sessionId:sid,targetId:cp,lastId:cp,cwd:'/synthetic',environment:{},timeoutMs:20}),false);assert.ok(closed>0);
+});
+// Claude Code finds a message by the first 24 characters of its id, and a wake's
+// id differs from the message it followed only after those.
+test('an edit after a wake is marked from her message, never from a wake Claude Code would take for an earlier one',async t=>{
+ const f=fixture(),wake=`${prior.slice(0,24)}333333333372`,quiet='66666666-6666-4666-8666-666666666670',mine='88888888-8888-4888-8888-888888888888';
+ const own=(type,uuid,parentUuid,text)=>({type,uuid,parentUuid,sessionId:sid,entrypoint:'sdk-ts',message:{role:type,content:[{type:'text',text}]}});
+ f.entries.push(own('user',wake,cp,'[wake]'),own('assistant',quiet,wake,'<quiet />'));
+ const lone=fixture();lone.entries.push(...f.entries.slice(2));
+ f.entries.push(own('user',mine,quiet,'hers'));
+ const host=await f.transport.restorePersistentSession({...spec,source:'human',rewind:true},f.opts);t.after(()=>host.close());
+ assert.deepEqual(f.marks.map(m=>m.body.target_message_uuid),[mine]);assert.equal(f.options.resumeSessionAt,cp);
+ const retried=await lone.transport.restorePersistentSession({...spec,source:'human',rewind:true},lone.opts);t.after(()=>retried.close());
+ assert.equal(lone.marks.length,0,'nothing Claude Code would find');
+});
+for(const path of ['edit','send','one-shot'])test(`${path}: a checkpoint the last rewind on record hides is brought back into view first`,async t=>{
+ const config=await mkdtemp(join(tmpdir(),'leilei-rewind-'));t.after(()=>rm(config,{recursive:true,force:true}));
+ const file=join(config,'projects','synthetic',`${sid}.jsonl`);await mkdir(dirname(file),{recursive:true});
+ const pointers=async()=>(await readFile(file,'utf8')).split('\n').filter(Boolean).map(line=>JSON.parse(line)).filter(entry=>entry.type==='last-prompt');
+ const run=async records=>{
+  const f=fixture({environment:{CLAUDE_CONFIG_DIR:config}});f.entries.push(...records);
+  await writeFile(file,f.entries.map(entry=>`${JSON.stringify(entry)}\n`).join(''));
+  if(path==='one-shot'){
+   let asked=null;const transport=new AgentSdkClaudeTransport({environment:{CLAUDE_CONFIG_DIR:config},cwd:'/synthetic',sessionMessagesImpl:async()=>[{}],
+    importSessionToStoreImpl:async(_id,store)=>{await store.append({sessionId:sid},f.entries);},queryImpl:({options})=>{asked=options;throw Error('synthetic stop');}});
+   await assert.rejects(transport.executeTurn('next',{mode:'resume',parentProviderSessionId:sid,parentProviderCheckpointId:cp,requireProviderCheckpoint:true,userMessageUuid:inputId}));
+   assert.equal(asked?.resumeSessionAt,cp);
+  }else{const host=await f.transport.restorePersistentSession({...spec,source:'human',rewind:path==='edit'},f.opts);t.after(()=>host.close());assert.equal(f.options.resumeSessionAt,cp);}
+  return pointers();
+ };
+ const cut={type:'last-prompt',leafUuid:prior,cutUuid:cp,rewound:true,explicit:true,sessionId:sid},back={type:'last-prompt',leafUuid:cp,sessionId:sid};
+ assert.deepEqual((await run([cut,{type:'last-prompt',leafUuid:prior,sessionId:sid}])).slice(2),[back]);
+ assert.equal((await run([{...cut,leafUuid:cp}])).length,1,'a rewind that keeps the checkpoint stays as it is');
+ assert.equal((await run([cut,back])).length,2,'already brought back');
+ assert.equal((await run([{type:'last-prompt',leafUuid:prior,sessionId:sid}])).length,1,'an ordinary pointer is Claude Code\'s own');
 });
 test('without rewind the same later turns remain unsynchronized history',async()=>{
  const f=fixture();f.entries.push(...later('sdk-ts'));await assert.rejects(f.open(),/unsynchronized|history/i);assert.equal(f.calls,0);

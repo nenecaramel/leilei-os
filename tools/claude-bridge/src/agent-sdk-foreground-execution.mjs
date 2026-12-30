@@ -129,9 +129,10 @@ export async function executeAgentSdkTurn(owner, checkpoints,
       isNativeClaudeScheduleCommand(prompt);
     if (mode === "resume" && parentProviderCheckpointId !== null
       && !nativeScheduleCommand) {
-      await checkpoints.validateLocalResumeTail(
+      const { entries } = await checkpoints.validateLocalResumeTail(
         parentProviderSessionId, parentProviderCheckpointId, userMessageUuid, failedUserMessageUuids,
       );
+      await checkpoints.showCheckpointAgain(parentProviderSessionId, parentProviderCheckpointId, entries);
     }
     const localSendFileServer =
       sendFileHandler
