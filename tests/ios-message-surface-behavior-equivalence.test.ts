@@ -35,9 +35,15 @@ test('MessageSurface fixtures are exact blobs from main@52c957c1',()=>{
 });
 test('MessageSurface conserves every observer, state owner, callback body and scroll command order',()=>{
   const current=readFileSync(root+'NativeLiveMessageSurface.swift','utf8');
-  for(const marker of ['private var syncUnavailable:','private func captureReplacementAnchor(','private func captureAnchor(','private func copyMessage(','private func showCopyFeedback(','private func scrollToBottom(']) {
+  for(const marker of ['private var syncUnavailable:','private func captureReplacementAnchor(','private func captureAnchor(','private func copyMessage(','private func showCopyFeedback(']) {
     assert.equal(block(withoutStatusScrollWrappers(current),marker),block(baseline,marker),marker);
   }
+  // Every scroll to the bottom goes to the list's edge, its one resting place
+  // there. ios-chat-turn-position.test.ts exercises it on a real list.
+  const edgeScroll = (body:string)=>body.replace('proxy.scrollTo(bottomAnchorID,anchor:.bottom)','scrollPosition.scrollTo(edge:.bottom)');
+  const withoutProxy = (body:string)=>body.replaceAll('scrollToBottom(proxy)','scrollToBottom()');
+  assert.equal(block(current,'private func scrollToBottom('),edgeScroll(block(baseline,'private func scrollToBottom(')));
+  assert.doesNotMatch(current,/\bproxy\b|ScrollViewReader/);
   // Compare complete ordered modifier chain, including transform/action,
   // preference restoration and both lifecycle handlers, not isolated guards.
   // Approved iMessage clips the scroll surface while Original remains
@@ -53,7 +59,7 @@ test('MessageSurface conserves every observer, state owner, callback body and sc
   const keyboardAnchor = compact(`
     .defaultScrollAnchor(isComposerFocused != isKeyboardShown && scrollState.shouldFollowContent ? .bottom : nil, for: .sizeChanges)
     .onChange(of: isComposerFocused) {
-      guard scrollState.shouldFollowContent else { return }
+      guard scrollState.shouldFollowContent, !(isAtEnd && scrollPosition.edge == .bottom) else { return }
       withAnimation(.snappy) { scrollPosition.scrollTo(edge: .bottom) }
     }
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in isKeyboardShown = true }
@@ -62,17 +68,21 @@ test('MessageSurface conserves every observer, state owner, callback body and sc
   assert.equal(observers(current)
     .replace(keyboardAnchor, '')
     .replace('.scrollClipDisabled(chatTheme!=.iMessage)', '.scrollClipDisabled()')
-    .replace(boundedFollow,priorFollow),observers(baseline));
+    .replace('atEnd:geometry.bounds.maxY-geometry.contentInsets.bottom>=geometry.contentSize.height-1,', '')
+    .replace('isAtEnd=metrics.atEnd', '')
+    .replace(boundedFollow,priorFollow),withoutProxy(observers(baseline)));
   const declarations=(s:string)=>compact(s.slice(s.indexOf('@EnvironmentObject'),s.indexOf('var body:')));
-  assert.equal(declarations(current).replace('@Environment(\\.chatTheme)privatevarchatTheme','').replace('@StateprivatevarisKeyboardShown=false',''),
+  assert.equal(declarations(current).replace('@Environment(\\.chatTheme)privatevarchatTheme','').replace('@StateprivatevarisKeyboardShown=false','').replace('@StateprivatevarisAtEnd=false',''),
     declarations(baseline).replace('letonRetryMessage:(String)->Void',''),'only the retired Retry callback is gone');
   assert.match(current, /if !isAuthenticated \{\s*Self\.scrollableState \{ AppStateSurface\(title: "Sign in"\) \}/);
-  assert.match(current, /else if pendingOperation != nil \{\s*messageList\(snapshot\)/);
-  assert.match(current, /case \.content: messageList\(snapshot\)/);
+  // Wiring only: a second branch building the list would give it a second
+  // identity, and SwiftUI would replace it when a turn starts or ends.
+  assert.equal(current.match(/(?<!func )messageList\(/g)?.length, 1, 'one branch builds the message list');
+  assert.match(current, /else if showsTranscript \{\s*messageList\(snapshot\)/);
   assert.match(current, /\.background\(chatTheme == \.iMessage \? Color\.clear : Color\(\.systemBackground\)\)/);
   assert.match(current, /\.scrollDismissesKeyboard\(\.interactively\)/);
   const actions=(s:string)=>[...s.matchAll(/Button \{([\s\S]*?)\} label:/g)].map(m=>compact(m[1]));
-  assert.deepEqual(actions(current),actions(baseline),'return then older action bodies, guard/Task/await order');
+  assert.deepEqual(actions(current),actions(baseline).map(edgeScroll),'return then older action bodies, guard/Task/await order');
   const predicate=(s:string)=>compact(s.slice(s.indexOf('if snapshot?.olderCursor'),s.indexOf('Button {',s.indexOf('if snapshot?.olderCursor'))));
   assert.equal(predicate(current),predicate(baseline));
   for(const modifier of ['.disabled(','.id("native-live-load-older")']) assert.ok(current.includes(modifier));
