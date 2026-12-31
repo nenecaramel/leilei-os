@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct SidebarSection: View {
+    @Environment(\.sidebarLayout) private var layout
+
     let title: String?
     let pages: [AppPage]
 
@@ -9,14 +11,14 @@ struct SidebarSection: View {
     let onSelect: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: SidebarLayout.rowSpacing) {
+        VStack(alignment: .leading, spacing: layout.rowSpacing) {
             if let title {
                 Text(title)
                     .font(.caption)
                     .fontWeight(.semibold)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, SidebarLayout.sectionLabelHorizontalInset)
-                    .offset(y: SidebarLayout.rowTextPaintOffset.height)
+                    .padding(.horizontal, layout.sectionLabelHorizontalInset)
+                    .offset(y: layout.rowTextPaintOffset.height)
             }
 
             ForEach(pages) { page in
@@ -34,10 +36,10 @@ struct SidebarSection: View {
 
                         Spacer()
                     }
-                    .offset(SidebarLayout.rowTextPaintOffset)
+                    .offset(layout.rowTextPaintOffset)
                     .foregroundStyle(.primary)
-                    .padding(.horizontal, SidebarLayout.rowHorizontalInset)
-                    .frame(maxWidth: .infinity, minHeight: SidebarLayout.rowMinimumHeight, alignment: .leading)
+                    .padding(.horizontal, layout.rowHorizontalInset)
+                    .frame(maxWidth: .infinity, minHeight: layout.rowMinimumHeight, alignment: .leading)
                     .contentShape(Rectangle())
                     .background {
                         if selectedPage == page {

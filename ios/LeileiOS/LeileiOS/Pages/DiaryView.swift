@@ -120,6 +120,15 @@ struct DiaryView: View {
                 )
             }
 
+            SearchAndNewToolbar {
+                Button {
+                    createPresented = true
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                }
+                .accessibilityLabel("New Diary Entry")
+            }
+
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("Archive") {
@@ -156,21 +165,6 @@ struct DiaryView: View {
                         .font(.system(size: 18, weight: .medium))
                 }
                 .accessibilityLabel("Diary options")
-            }
-
-            if #available(iOS 26.0, *) {
-                DefaultToolbarItem(kind: .search, placement: .bottomBar)
-
-                ToolbarSpacer(.fixed, placement: .bottomBar)
-
-                ToolbarItem(placement: .bottomBar) {
-                    Button {
-                        createPresented = true
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                    }
-                    .accessibilityLabel("New Diary Entry")
-                }
             }
         }
         .navigationDestination(

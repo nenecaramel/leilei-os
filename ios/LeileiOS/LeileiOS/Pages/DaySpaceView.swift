@@ -86,27 +86,21 @@ struct DaySpaceView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .searchable(text: $query, prompt: "Search")
         .toolbar {
-            if #available(iOS 26.0, *) {
-                DefaultToolbarItem(kind: .search, placement: .bottomBar)
-
-                ToolbarSpacer(.fixed, placement: .bottomBar)
-
-                ToolbarItem(placement: .bottomBar) {
-                    Button {
-                        guard let selectedDate else {
-                            return
-                        }
-
-                        createSelection = DaySpaceTodoCreateSelection(
-                            date: selectedDate,
-                            unavailableAuthors: unavailableTodoAuthors
-                        )
-                    } label: {
-                        Image(systemName: "square.and.pencil")
+            SearchAndNewToolbar {
+                Button {
+                    guard let selectedDate else {
+                        return
                     }
-                    .accessibilityLabel("New Todo")
-                    .disabled(!canCreateTodo)
+
+                    createSelection = DaySpaceTodoCreateSelection(
+                        date: selectedDate,
+                        unavailableAuthors: unavailableTodoAuthors
+                    )
+                } label: {
+                    Image(systemName: "square.and.pencil")
                 }
+                .accessibilityLabel("New Todo")
+                .disabled(!canCreateTodo)
             }
         }
         .sheet(isPresented: $datePickerPresented) {

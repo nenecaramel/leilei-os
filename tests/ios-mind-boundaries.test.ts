@@ -89,7 +89,7 @@ test("Mind iOS uses native search/composer and its own Memory editor design", ()
   const editor = surface("MemoryEditor");
   const transport = fs.readFileSync("ios/LeileiOS/LeileiOS/Infrastructure/API/Mind/MindAPI.swift", "utf8");
 
-  assert.match(rootView, /DefaultToolbarItem\(kind: \.search, placement: \.bottomBar\)/);
+  assert.match(rootView, /SearchAndNewToolbar \{ createMemoryButton \}/);
   assert.match(rootView, /Image\(systemName: "square\.and\.pencil"\)/);
   assert.doesNotMatch(rootView, /Image\(systemName: "plus"\)/);
   assert.match(feed, /\.searchable\(text: \$query, prompt: "Search"\)/);
