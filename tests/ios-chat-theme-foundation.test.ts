@@ -371,7 +371,7 @@ test('iMessage scroll-to-latest stays inside viewport above composer while Origi
   assert.match(viewport, /\.overlay\(alignment: \.bottom\)/);
   assert.match(viewport, /scrollState\.shouldShowReturnToBottom/);
   assert.match(viewport, /scrollState\.returnToBottom\(\)/);
-  assert.match(viewport, /proxy\.scrollTo\(/);
+  assert.match(viewport, /scrollPosition\.scrollTo\(edge: \.bottom\)/);
 });
 
 

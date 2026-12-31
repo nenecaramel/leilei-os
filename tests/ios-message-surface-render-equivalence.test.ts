@@ -20,7 +20,7 @@ function instrument(source: string, file: string) {
         .replace('.onScrollPhaseChange {', '.surfaceTestScrollPhaseChange(active:SurfaceRuntimeProbe.isActive(snapshot?.syncToken)) {')
         .replace('rowFrames = frames', 'if SurfaceRuntimeProbe.isActive(snapshot?.syncToken) { SurfaceRuntimeProbe.rowFrames = frames }\n                rowFrames = frames')
         .replace('scrollPosition.scrollTo(y:max(0,contentOffset + frame.minY - anchor.relativeOffset))', 'if SurfaceRuntimeProbe.isActive(snapshot?.syncToken) { SurfaceRuntimeProbe.commands.append("restore") }\n                    scrollPosition.scrollTo(y:max(0,contentOffset + frame.minY - anchor.relativeOffset))')
-        .replace(/(\s+)(proxy.scrollTo\()/g,'$1if SurfaceRuntimeProbe.isActive(snapshot?.syncToken) { SurfaceRuntimeProbe.commands.append("bottom") }$1$2');
+        .replace(/(\s+)(proxy\.scrollTo\(|(?:withAnimation\(\.snappy\) \{ )?scrollPosition\.scrollTo\(edge: \.bottom\))/g,'$1if SurfaceRuntimeProbe.isActive(snapshot?.syncToken) { SurfaceRuntimeProbe.commands.append("bottom") }$1$2');
       const marker='} action: { old, metrics in';
       const at=source.indexOf(marker),open=source.indexOf('{',at);let end=open+1,depth=1;
       for(;depth;end++){if(source[end]==='{')depth++;else if(source[end]==='}')depth--;}
@@ -61,6 +61,9 @@ function instrument(source: string, file: string) {
       }
     }\n`;
   }
+  // The current surface scrolls by position, has no proxy to hand over, and
+  // also measures its exact end.
+  if (file === 'NativeLiveMessageSurface.swift' && !source.includes('ScrollViewReader')) source = source.replace(/,proxy:(?:proxy|ScrollViewProxy)/g, '').replace(/nearBottom:(false|near),/g, 'nearBottom:$1,atEnd:$1,');
   return source.replace(/\.glassEffect\(/g, ".chatTestGlass(");
 }
 
