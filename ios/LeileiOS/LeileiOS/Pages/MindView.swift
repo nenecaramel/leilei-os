@@ -9,17 +9,7 @@ struct MindView: View {
         MindMemoryListView()
             .id(refreshToken)
             .toolbar {
-                if #available(iOS 26.0, *) {
-                    DefaultToolbarItem(kind: .search, placement: .bottomBar)
-                    ToolbarSpacer(.fixed, placement: .bottomBar)
-                    ToolbarItem(placement: .bottomBar) {
-                        createMemoryButton
-                    }
-                } else {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        createMemoryButton
-                    }
-                }
+                SearchAndNewToolbar { createMemoryButton }
             }
             .sheet(isPresented: $addPresented, onDismiss: {
                 refreshToken = UUID()

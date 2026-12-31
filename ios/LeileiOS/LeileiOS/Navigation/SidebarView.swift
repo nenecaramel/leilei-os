@@ -2,6 +2,8 @@ import SwiftUI
 import UIKit
 
 struct SidebarView: View {
+    @Environment(\.sidebarLayout) private var layout
+
     @Binding var selectedPage: AppPage
     let menuButtonCenterY: CGFloat?
     let onNewSession: () -> Void
@@ -16,13 +18,13 @@ struct SidebarView: View {
         GeometryReader { proxy in
             ZStack(alignment: .topTrailing) {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: SidebarLayout.sectionSpacing) {
+                    VStack(alignment: .leading, spacing: layout.sectionSpacing) {
                         Text("Leilei OS")
                             .font(.system(size: 22, weight: .regular))
-                            .padding(.top, SidebarLayout.titleTopInset)
-                            .offset(SidebarLayout.titlePaintOffset)
+                            .padding(.top, layout.titleTopInset)
+                            .offset(layout.titlePaintOffset)
 
-                        VStack(alignment: .leading, spacing: SidebarLayout.sectionSpacing) {
+                        VStack(alignment: .leading, spacing: layout.sectionSpacing) {
                             SidebarSection(
                                 title: nil,
                                 pages: [
@@ -32,17 +34,17 @@ struct SidebarView: View {
                                 selectedPage: $selectedPage,
                                 onSelect: onSelect
                             )
-                            .offset(y: SidebarLayout.navigationPaintOffsetY)
+                            .offset(y: layout.navigationPaintOffsetY)
 
                             recentConversations
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .offset(y: SidebarLayout.sectionsPaintOffsetY)
+                        .offset(y: layout.sectionsPaintOffsetY)
                     }
-                    .padding(.horizontal, SidebarLayout.contentHorizontalInset)
-                    .padding(.bottom, SidebarLayout.scrollBottomClearance)
+                    .padding(.horizontal, layout.contentHorizontalInset)
+                    .padding(.bottom, layout.scrollBottomClearance)
                 }
-                .padding(.top, SidebarLayout.scrollTopInset)
+                .padding(.top, layout.scrollTopInset)
 
                 FloatingGlassButton(
                     symbol: "magnifyingglass",
@@ -53,11 +55,11 @@ struct SidebarView: View {
                 }
                 .position(
                     x: proxy.size.width
-                        - SidebarLayout.trailingFloatingControlCenterInset,
+                        - layout.trailingFloatingControlCenterInset,
                     y: localY(
                         menuButtonCenterY,
                         in: proxy,
-                        fallback: SidebarLayout.searchFallbackCenterY
+                        fallback: layout.searchFallbackCenterY
                     )
                 )
             }
@@ -79,20 +81,20 @@ struct SidebarView: View {
                         onSettings()
                     }
                 }
-                .padding(.leading, SidebarLayout.footerLeadingInset)
-                .padding(.trailing, SidebarLayout.footerTrailingInset)
-                .padding(.bottom, SidebarLayout.footerBottomInset)
+                .padding(.leading, layout.footerLeadingInset)
+                .padding(.trailing, layout.footerTrailingInset)
+                .padding(.bottom, layout.footerBottomInset)
             }
         }
     }
 
     private var recentConversations: some View {
-        VStack(alignment: .leading, spacing: SidebarLayout.rowSpacing) {
+        VStack(alignment: .leading, spacing: layout.rowSpacing) {
             Text("Recents")
                 .font(.system(size: 14.5, weight: .medium))
                 .foregroundStyle(.secondary.opacity(0.9))
-                .padding(.horizontal, SidebarLayout.sectionLabelHorizontalInset)
-                .offset(SidebarLayout.recentLabelPaintOffset)
+                .padding(.horizontal, layout.sectionLabelHorizontalInset)
+                .offset(layout.recentLabelPaintOffset)
 
             ForEach(Array(conversations.prefix(50))) { conversation in
                 Button {
@@ -104,15 +106,15 @@ struct SidebarView: View {
                         Text(displayTitle(for: conversation))
                             .font(.system(size: 17.5, weight: .regular))
                             .lineLimit(1)
-                            .offset(SidebarLayout.rowTextPaintOffset)
+                            .offset(layout.rowTextPaintOffset)
 
                         Spacer()
                     }
                     .foregroundStyle(.primary)
-                    .padding(.horizontal, SidebarLayout.rowHorizontalInset)
+                    .padding(.horizontal, layout.rowHorizontalInset)
                     .frame(
                         maxWidth: .infinity,
-                        minHeight: SidebarLayout.rowMinimumHeight,
+                        minHeight: layout.rowMinimumHeight,
                         alignment: .leading
                     )
                     .contentShape(Rectangle())
@@ -129,7 +131,7 @@ struct SidebarView: View {
                 selectedPage = .conversations
                 onSelect()
             } label: {
-                HStack(spacing: SidebarLayout.rowSpacing) {
+                HStack(spacing: layout.rowSpacing) {
                     Text("View all")
                         .font(.system(
                             size: 14.5,
@@ -147,11 +149,11 @@ struct SidebarView: View {
                 .foregroundStyle(
                     .secondary.opacity(0.9)
                 )
-                .padding(.horizontal, SidebarLayout.sectionLabelHorizontalInset)
-                .offset(SidebarLayout.recentLabelPaintOffset)
+                .padding(.horizontal, layout.sectionLabelHorizontalInset)
+                .offset(layout.recentLabelPaintOffset)
                 .frame(
                     maxWidth: .infinity,
-                    minHeight: SidebarLayout.viewAllMinimumHeight,
+                    minHeight: layout.viewAllMinimumHeight,
                     alignment: .leading
                 )
                 .contentShape(Rectangle())

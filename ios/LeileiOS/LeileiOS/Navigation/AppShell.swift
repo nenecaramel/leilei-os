@@ -270,10 +270,17 @@ struct AppShell: View {
                 },
                 onSelect: {}
             )
+            .environment(\.sidebarLayout, .pad)
             .frame(width: 280)
+            // Like the bottom bar, the footer stays put under a keyboard.
+            .ignoresSafeArea(.keyboard)
             .background(sidebarBackground)
 
+            // Opaque and full height: the window's white otherwise shows
+            // through it beside the dark Universe page.
             Divider()
+                .background(sidebarBackground)
+                .ignoresSafeArea()
 
             PageContainer(
                 selectedPage: selectedPage,

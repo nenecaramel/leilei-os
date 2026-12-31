@@ -178,9 +178,10 @@ struct SoftBottomEdge: View {
 }
 
 extension View {
-    /// Fades a list behind the search field that rests on the bottom bar.
+    /// Fades a list behind the search field that rests on the bottom bar. The
+    /// iPad has that field at the top, so its lists end like any other page.
     func dissolvesBehindSearchField() -> some View {
-        modifier(PageBottomDissolve(empty: BottomBar.systemToolbarMargin))
+        modifier(SearchFieldDissolve())
     }
 
     /// Fades a page without a search field just above the bottom bar, and lets
@@ -191,6 +192,18 @@ extension View {
             empty: BottomBar.systemToolbarMargin - BottomBar.contentGap,
             endMargin: fade - BottomBar.contentGap
         ))
+    }
+}
+
+private struct SearchFieldDissolve: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    func body(content: Content) -> some View {
+        if horizontalSizeClass == .regular {
+            content.dissolvesAboveBottomBar()
+        } else {
+            content.modifier(PageBottomDissolve(empty: BottomBar.systemToolbarMargin))
+        }
     }
 }
 
