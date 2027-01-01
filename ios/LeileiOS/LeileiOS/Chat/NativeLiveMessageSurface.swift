@@ -181,7 +181,11 @@ struct NativeLiveMessageSurface: View {
         let older = source.hasOlder
             ? [TranscriptRow.older(isLoading: source.isLoadingOlder, isLocked: source.isTurnInFlight)] : []
         var result = source.rows.contains(where: \.isHistoryDivider) ? [] : older
+        let times = NativeLiveTimeGap.labels(source.rows.map {
+            .init(id: $0.id, start: $0.startedAt, end: $0.endedAt, timeZone: $0.historyTimeZone)
+        })
         for row in source.rows {
+            if let time = times[row.id] { result.append(.time(time, above: row.id)) }
             result.append(.message(
                 row,
                 isCurrentHead: row.assistant?.canonicalMessageID == source.currentHeadMessageID,
@@ -207,6 +211,8 @@ struct NativeLiveMessageSurface: View {
                 onEditMessage: onEditMessage,
                 onResolveInteraction: onResolveRuntimeInteraction
             )
+        case let .time(text, _):
+            NativeLiveTimeGapLabel(text: text)
         case .older:
             loadOlderButton
         }
@@ -273,6 +279,7 @@ struct NativeLiveMessageSurface: View {
 
 private enum TranscriptRow: Identifiable, Equatable {
     case message(NativeLiveConversationRowPresentation, isCurrentHead: Bool, isCopied: Bool, isLocked: Bool)
+    case time(String, above: String)
     case older(isLoading: Bool, isLocked: Bool)
 
     static let loaderID = "native-live-load-older"
@@ -280,6 +287,7 @@ private enum TranscriptRow: Identifiable, Equatable {
     var id: String {
         switch self {
         case let .message(row, _, _, _): row.id
+        case let .time(_, id): "time:\(id)"
         case .older: Self.loaderID
         }
     }
@@ -292,6 +300,8 @@ private struct TranscriptSource: Equatable {
     let hasOlder: Bool
     let isLoadingOlder: Bool
     let isTurnInFlight: Bool
+    /// After midnight, today's times are yesterday's.
+    let today = Calendar.current.startOfDay(for: .now)
 }
 
 /// What a row's look depends on besides the row.

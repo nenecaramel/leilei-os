@@ -37,6 +37,9 @@ struct NativeLiveConversationRowPresentation: Identifiable, Equatable {
     var historyTimeZone: String? = nil
     var isHistoryDivider = false
     var compaction: NativeLiveMessageCompaction? = nil
+    /// When the message began and ended; a message of the user's has only one.
+    var startedAt: String? = nil
+    var endedAt: String? = nil
 }
 
 extension NativeLiveTurnActivityProjection {
