@@ -60,7 +60,7 @@ test("native started UUID is required before the result can finalize, and detach
   // the local checkpoint; reject non-queued modes but allow input admission
   // long enough to receive and authoritatively bind command_lifecycle.started.
   assert.match(router, /context\.phase === "input" && this\.binding[\s\S]*?!slot\.nativeStarted/);
-  assert.match(router, /context\.phase !== "input"[\s\S]*?await slot\.startedBinding/);
+  assert.match(router, /context\.phase !== "input"[\s\S]*?await this\.settleStartedBinding\(slot\)/);
 
   assert.match(host, /message\.command_uuid !== ZERO_UUID/);
   assert.match(host, /!this\.startedCommands\.has\(message\.command_uuid\)/);
@@ -74,7 +74,7 @@ test("pre-native-start autonomous delivery survives the outbox but cannot bypass
   // binding and acknowledgement. Re-reading this.active/nativeStarted later
   // would misclassify a pre-start B as post-start when F races the HTTP ACK.
   assert.match(router, /const startedBeforeReceipt = foreground\?\.command\.operation === "send" && foreground\.nativeStarted === true/);
-  assert.match(router, /if \(startedBeforeReceipt\) \{[\s\S]*?await foreground\.startedBinding/);
+  assert.match(router, /if \(startedBeforeReceipt\) \{[\s\S]*?await this\.settleStartedBinding\(foreground\)/);
   assert.match(router, /stillWithinForeground && foreground\.command\.operation === "send" && !startedBeforeReceipt[\s\S]*?\? \{ executionStart: true \}/);
   assert.match(router, /stillWithinForeground && foreground\.command\.operation === "send"[\s\S]*?\? \{ deferred: true \}/);
   assert.match(sink, /\.\.\.\(owner\.executionStart === true \? \{ executionStart: true \} : \{\}\)/);

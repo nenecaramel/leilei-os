@@ -1076,3 +1076,49 @@ for (const initial of ['transport', 'timeout'] as const) test(`initial execution
   await assert.rejects(f.run(command(1)), /lease was not renewed/);
   assert.deepEqual(f.submitted, []); assert.deepEqual(f.results, []); assert.equal(f.closes, 1);
 });
+
+for (const uncertain of ['timeout', 'transport', 'gateway', 'lost-body'] as const) test(`finished reply survives a started binding lost to ${uncertain}`, async t => {
+  let started = 0;
+  const f = await fixture(t, undefined, async input => {
+    if (input.phase === 'started' && ++started === 1) {
+      if (uncertain === 'timeout') throw new DOMException('synthetic timeout', 'TimeoutError');
+      if (uncertain === 'gateway') throw Object.assign(Error('synthetic gateway unavailable'), { httpStatus: 503 });
+      if (uncertain === 'lost-body') throw Object.assign(Error('synthetic lost success body'), { relayCode: 'RELAY_RESPONSE_BODY_UNAVAILABLE', httpStatus: 200 });
+      throw new TypeError('synthetic connection reset');
+    }
+    return { userMessageId: input.commandUuid, parentProviderCheckpointId: checkpoint };
+  });
+  const first = f.run(command(1));
+  f.finish((await f.inputs.next()).value!.uuid); await first;
+  const second = f.run(command(2)), pending = (await f.inputs.next()).value!;
+  f.output.push({ type: 'command_lifecycle', state: 'started', command_uuid: pending.uuid, session_id: sid });
+  f.finish(pending.uuid);
+  await second;
+  assert.equal(started, 2);
+  assert.deepEqual(f.results, [id(1), id(2)], 'the reply is committed exactly once');
+  assert.equal(f.submitted.length, 2, 'the input is never replayed');
+  assert.equal(f.launches, 1); assert.equal(f.closes, 0, 'the live writer is kept');
+});
+
+for (const refusal of ['denied', 'forbidden', 'still-timing-out', 'wrong-checkpoint-on-retry'] as const) test(`started binding ${refusal} still rejects the foreground result`, async t => {
+  let started = 0;
+  const f = await fixture(t, undefined, async input => {
+    if (input.phase === 'started') {
+      started++;
+      if (refusal === 'denied') return null;
+      if (refusal === 'forbidden') throw Object.assign(Error('synthetic authorization failure'), { httpStatus: 403 });
+      if (refusal === 'still-timing-out' || started === 1) throw new DOMException('synthetic timeout', 'TimeoutError');
+      return { userMessageId: input.commandUuid, parentProviderCheckpointId: id(999) };
+    }
+    return { userMessageId: input.commandUuid, parentProviderCheckpointId: checkpoint };
+  });
+  const first = f.run(command(1));
+  f.finish((await f.inputs.next()).value!.uuid); await first;
+  const second = f.run(command(2)), pending = (await f.inputs.next()).value!;
+  const rejected = assert.rejects(second);
+  f.output.push({ type: 'command_lifecycle', state: 'started', command_uuid: pending.uuid, session_id: sid });
+  f.finish(pending.uuid);
+  await rejected;
+  assert.equal(started, ['denied', 'forbidden'].includes(refusal) ? 1 : 2, 'only an uncertain outcome is asked again, once');
+  assert.deepEqual(f.results, [id(1)]); assert.equal(f.closes, 1);
+});
