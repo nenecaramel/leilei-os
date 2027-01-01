@@ -16,6 +16,13 @@ test("voice controller waits for final text, fails on timeout, and ignores cance
   } finally {rmSync(dir,{recursive:true,force:true});}
 });
 
+test("a held voice message cancels only when let go in or past the cancel area", {skip:process.platform !== "darwin"}, () => {
+  const dir=mkdtempSync(join(tmpdir(),"leileios-voice-hold-"));
+  try {
+    execFileSync("swiftc",["-parse-as-library","ios/LeileiOS/LeileiOS/Chat/ComposerVoiceHold.swift","tests/fixtures/voice-input/hold-checks.swift","-o",join(dir,"check")]);
+    assert.equal(execFileSync(join(dir,"check"),{encoding:"utf8"}).trim(),"voice hold PASS");
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});
 
 test("composer keeps mic placeholder and arbitrates trailing tap versus hold in one native control", () => {
   const composer=readFileSync("ios/LeileiOS/LeileiOS/Chat/ChatComposer.swift","utf8");

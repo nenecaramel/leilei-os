@@ -36,6 +36,7 @@ final class AVAudioSession {
     static func sharedInstance() -> AVAudioSession { AVAudioSession() }
     func setCategory(_ category: Category, mode: Mode, options: CategoryOptions) throws {}
     func setActive(_ active: Bool, options: SetActiveOptions = []) throws {}
+    func setAllowHapticsAndSystemSoundsDuringRecording(_ allowed: Bool) throws {}
 }
 enum AVAudioApplication {
     static var allowed = true

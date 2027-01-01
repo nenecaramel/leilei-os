@@ -5,6 +5,7 @@ struct ChatComposer: View {
     @Environment(\.chatTheme) private var chatTheme
     @ScaledMetric(relativeTo: .body) private var iMessageTextMaxHeight: CGFloat = 132
     @State private var iMessageInputWidth: CGFloat = 240
+    @State private var voiceHold = ComposerVoiceHold()
     @Binding var text: String
     @Binding var model: NativeLiveClaudeModel
     @Binding var thinking: NativeLiveThinkingMode
@@ -33,13 +34,28 @@ struct ChatComposer: View {
     var onVoiceInteractionBegin: (() -> Void)? = nil
     var onVoicePress: (() -> Void)? = nil
     var onVoiceRelease: (() -> Void)? = nil
+    var onVoiceCancel: (() -> Void)? = nil
     var onSend: (() -> Void)? = nil
 
 
     // Both shells initially use exactly the original paint. Subsequent work
     // replaces only the iMessage branch, keeping bindings and actions shared.
-    @ViewBuilder
     var body: some View {
+        themedContent
+            // Over the messages, so showing it moves nothing.
+            .overlay(alignment: .top) {
+                voiceCancelArea
+                    .alignmentGuide(.top) { $0[.bottom] + 10 }
+            }
+            .coordinateSpace(.named(ComposerVoiceHold.space))
+            .onChange(of: voicePhase) { _, phase in
+                if phase != .recording { voiceHold.cancelArea = nil }
+            }
+            .sensoryFeedback(.impact, trigger: voiceHold.willCancel)
+    }
+
+    @ViewBuilder
+    private var themedContent: some View {
         switch chatTheme {
         case .original:
             sharedComposerContent
@@ -48,10 +64,26 @@ struct ChatComposer: View {
         }
     }
 
+    @ViewBuilder
+    private var voiceCancelArea: some View {
+        if voicePhase == .recording {
+            ComposerVoiceCancelArea(willCancel: voiceHold.willCancel)
+                .onGeometryChange(for: CGRect.self) { geometry in
+                    geometry.frame(in: .named(ComposerVoiceHold.space))
+                } action: { frame in
+                    voiceHold.cancelArea = frame
+                }
+        }
+    }
+
+    private var shownVoiceStatus: String? {
+        voiceHold.willCancel ? "Release to cancel" : voiceStatus
+    }
+
     private var sharedComposerContent: some View {
         VStack(alignment: .leading, spacing: ChatPresentationLayout.composerSectionSpacing) {
             ComposerStatusArea(
-                voiceStatus: voiceStatus,
+                voiceStatus: shownVoiceStatus,
                 isEditing: isEditing,
                 onCancelEdit: onCancelEdit
             )
@@ -99,7 +131,7 @@ struct ChatComposer: View {
     private var iMessageComposerContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             ComposerStatusArea(
-                voiceStatus: voiceStatus,
+                voiceStatus: shownVoiceStatus,
                 isEditing: isEditing,
                 onCancelEdit: onCancelEdit,
                 isIMessage: true,
@@ -429,12 +461,26 @@ struct ChatComposer: View {
                 onVoicePress: {
                     onVoicePress?()
                 },
+                onVoiceMove: { finger in
+                    var next = voiceHold
+                    next.move(to: finger)
+                    if next != voiceHold { voiceHold = next }
+                },
                 onVoiceRelease: {
-                    onVoiceRelease?()
+                    if voiceHold.end() {
+                        onVoiceCancel?()
+                    } else {
+                        onVoiceRelease?()
+                    }
                 }
             )
         }
         .frame(width: LeileiUI.ControlGeometry.compact, height: LeileiUI.ControlGeometry.compact)
+        .onGeometryChange(for: CGRect.self) { geometry in
+            geometry.frame(in: .named(ComposerVoiceHold.space))
+        } action: { frame in
+            voiceHold.button = frame
+        }
         .opacity(voiceEnabled ? 1 : 0.35)
     }
 

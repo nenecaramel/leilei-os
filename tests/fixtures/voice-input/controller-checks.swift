@@ -94,6 +94,20 @@ struct ControllerChecks {
         precondition(controller.phase == .idle && controller.errorMessage != nil && sent.count == 2)
         controller.dismissStatusMessage()
         precondition(controller.errorMessage == nil, "idle voice status must be dismissible before opening the language menu")
+
+        // Let go in the cancel area: nothing is sent and no error is shown,
+        // even when the final text was already on its way.
+        controller.begin { sent.append($0) }
+        await pause()
+        SFSpeechRecognizer.emit("不发了", final: false)
+        await pause()
+        let late = SFSpeechRecognizer.handler
+        controller.cancel()
+        precondition(controller.phase == .idle && controller.status == nil)
+        late?(RecognitionResult(bestTranscription: Transcription(formattedString: "不发了"), isFinal: true), nil)
+        late?(nil, NSError(domain: "recognition", code: 2))
+        await pause()
+        precondition(controller.phase == .idle && controller.status == nil && sent.count == 2)
         print("controller lifecycle PASS")
     }
 }
