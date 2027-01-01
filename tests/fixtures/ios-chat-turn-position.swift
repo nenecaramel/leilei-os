@@ -9,6 +9,14 @@ import UIKit
     var bottomInset: CGFloat = 100
 }
 
+/// The composer lays out every frame while it follows the keyboard, so the
+/// list's free area changes step by step.
+struct LaidOutHeight: ViewModifier, Animatable {
+    var height: CGFloat
+    var animatableData: CGFloat { get { height } set { height = newValue } }
+    func body(content: Content) -> some View { content.frame(height: height) }
+}
+
 @MainActor struct TurnHost: View {
     let inputs: TurnInputs
     let theme: ChatTheme
@@ -20,7 +28,7 @@ import UIKit
             isTurnInFlight: inputs.pending != nil, pendingOperation: inputs.pending, runtimeSurface: nil,
             onResolveRuntimeInteraction: { _, _ in }, onRefresh: {}, onLoadOlder: {}, onEditMessage: { _ in },
             isComposerFocused: inputs.focused)
-        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: inputs.bottomInset) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.modifier(LaidOutHeight(height: inputs.bottomInset)) }
         .environment(\.chatTheme, theme)
     }
 }
@@ -191,6 +199,50 @@ import UIKit
         window.isHidden = true
     }
 
+    /// The keyboard goes down after sending; the message may arrive before,
+    /// while or after it moves. It always comes down with it.
+    static func sends(_ scene: UIWindowScene, _ theme: ChatTheme) async {
+        let inputs = TurnInputs(), model = AppModel()
+        model.nativeLiveConversationRows = (0..<30).map { row($0, lines: [1, 9, 2, 24, 3][$0 % 5]) }
+        let host = UIHostingController(rootView: TurnHost(inputs: inputs, theme: theme).environmentObject(model))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host; window.makeKeyAndVisible()
+        await pause(0.8)
+        guard let list = TurnRecorder.list(in: host.view) else { return expect(false, "\(theme): list to send in exists") }
+        func gap() -> Double { list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height - list.contentOffset.y }
+        var off: [String] = []
+        var next = 200
+        func notify(_ name: Notification.Name) { NotificationCenter.default.post(name: name, object: nil) }
+        func move(to inset: CGFloat) async {
+            let from = inputs.bottomInset
+            for step in 1...16 { inputs.bottomInset = from + (inset - from) * CGFloat(step) / 16; await pause(0.016) }
+        }
+        // The keyboard may leave before it ever was fully up.
+        for (fullyUp, arrives) in [(true, 0), (true, 8), (false, 0), (true, -1), (true, 20), (false, 8), (true, 0)] {
+            inputs.focused = true
+            notify(UIResponder.keyboardWillShowNotification)
+            await move(to: 390)
+            if fullyUp { notify(UIResponder.keyboardDidShowNotification); await pause(0.2) }
+            // A longer text makes the composer higher; sending empties it.
+            inputs.bottomInset = 470; await pause(0.1)
+            func arrive() { inputs.pending = send(); model.nativeLiveConversationRows += [row(next, lines: 3)]; next += 1 }
+            if arrives < 0 { arrive(); await pause(0.1) }
+            inputs.focused = false; inputs.bottomInset = 390
+            if arrives == 0 { arrive() }
+            notify(UIResponder.keyboardWillHideNotification)
+            await pause(0.03)
+            async let moved: Void = move(to: 100)
+            if arrives > 0 { await pause(Double(arrives) * 0.016); arrive() }
+            await moved
+            notify(UIResponder.keyboardDidHideNotification)
+            await pause(0.3)
+            if abs(gap()) > 12 { off.append("fully up \(fullyUp), arrives \(arrives): \(Int(gap()))") }
+            inputs.pending = nil; await pause(0.1)
+        }
+        expect(off.isEmpty, "\(theme): a sent message comes down with the keyboard; off: \(off)")
+        window.isHidden = true
+    }
+
     /// Many rows coming or going at once never leave the screen empty.
     static func jumps(_ scene: UIWindowScene, _ theme: ChatTheme) async {
         let inputs = TurnInputs(), model = AppModel()
@@ -228,6 +280,7 @@ final class TurnSceneDelegate: NSObject, UIWindowSceneDelegate {
                 await TurnChecks.run(scene, theme)
                 await TurnChecks.short(scene, theme)
                 await TurnChecks.first(scene, theme)
+                await TurnChecks.sends(scene, theme)
                 await TurnChecks.jumps(scene, theme)
             }
             print(TurnChecks.failures.isEmpty ? "Chat turn position PASS" : "Chat turn position FAIL")

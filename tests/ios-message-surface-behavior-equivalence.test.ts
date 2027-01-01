@@ -52,18 +52,11 @@ test('MessageSurface conserves every observer, state owner, callback body and sc
   // transient canonical/optimistic shrinkage must not force a second jump.
   const boundedFollow = 'metrics.height>old.height&&old.nearBottom&&scrollState.shouldFollowContent&&preservedAnchor==nil';
   assert.ok(observers(current).includes(boundedFollow),'follow only positive growth at the previous bottom');
-  // The latest message moves with the keyboard, both ways. The anchor must stay
-  // off otherwise: streamed or replaced content would move the viewport.
-  const keyboardAnchor = compact(`
-    .defaultScrollAnchor(isComposerFocused != isKeyboardShown && scrollState.shouldFollowContent ? .bottom : nil, for: .sizeChanges)
-    .onChange(of: isComposerFocused) {
-      guard scrollState.shouldFollowContent, !fitsScreen else { return }
-      if isAtEnd { scrollPosition.scrollTo(edge: .bottom) }
-      else { withAnimation(.snappy) { scrollToEnd(proxy) } }
-    }
-    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in isKeyboardShown = true }
-    .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in isKeyboardShown = false }`);
-  assert.ok(observers(current).includes(keyboardAnchor), 'bottom anchor only while the keyboard moves at the latest message');
+  // Wiring only: ios-chat-turn-position.test.ts moves a keyboard under a real
+  // list. The anchor must stay off otherwise, or streamed or replaced content
+  // would move the viewport.
+  assert.match(current, /\.defaultScrollAnchor\(\s*isKeyboardMoving && scrollState\.shouldFollowContent\s*\? \.bottom : nil,\s*for: \.sizeChanges/);
+  assert.match(current, /\.onReceive\(NativeLiveKeyboardPhase\.changes\) \{ keyboard = \$0 \}/);
   // The geometry itself is measured on a real list by ios-chat-turn-position.
   const withoutGeometry=(body:string)=>{
     const start=body.indexOf('.onScrollGeometryChange('),end=body.indexOf('.onScrollPhaseChange',start);
@@ -71,13 +64,17 @@ test('MessageSurface conserves every observer, state owner, callback body and sc
     return body.slice(0,start)+body.slice(end);
   };
   assert.ok(observers(current).includes('scrollState.geometryChanged(isNearBottom:metrics.nearBottom)'));
-  assert.equal(withoutGeometry(observers(current))
-    .replace(keyboardAnchor, '')
+  const withoutKeyboard=(body:string)=>{
+    const start=body.indexOf('.defaultScrollAnchor(isKeyboardMoving'),end=body.indexOf('.refreshable{',start);
+    assert.ok(start>=0&&end>start,'keyboard observers');
+    return body.slice(0,start)+body.slice(end);
+  };
+  assert.equal(withoutKeyboard(withoutGeometry(observers(current)))
     .replace('.scrollClipDisabled(chatTheme!=.iMessage)', '.scrollClipDisabled()')
     .replace('leaveEmptySpace(proxy)', ''),withoutGeometry(observers(baseline)));
   const declarations=(s:string)=>compact(s.slice(s.indexOf('@EnvironmentObject'),s.indexOf('var body:')));
   // Measurements the surface keeps about its own scroll view.
-  const measured=/@Stateprivatevar(?:isKeyboardShown|isAtEnd|isAtTop|fitsScreen|isLeavingEmptySpace)=(?:true|false)|@Stateprivatevar(?:contentTop|viewportHeight):Double=0/g;
+  const measured=/@Stateprivatevar(?:isAtEnd|isAtTop|fitsScreen|isLeavingEmptySpace)=(?:true|false)|@Stateprivatevar(?:contentTop|viewportHeight):Double=0|@Stateprivatevarkeyboard=NativeLiveKeyboardPhase\.hidden/g;
   assert.equal(declarations(current).replace('@Environment(\\.chatTheme)privatevarchatTheme','').replace(measured,''),
     declarations(baseline).replace('letonRetryMessage:(String)->Void',''),'only the retired Retry callback is gone');
   assert.match(current, /if !isAuthenticated \{\s*Self\.scrollableState \{ AppStateSurface\(title: "Sign in"\) \}/);

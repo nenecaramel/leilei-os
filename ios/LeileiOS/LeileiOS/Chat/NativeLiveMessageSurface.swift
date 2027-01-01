@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import QuickLook
 import CryptoKit
@@ -38,7 +39,7 @@ struct NativeLiveMessageSurface: View {
     @State private var copyFeedbackText: String?
     @State private var copyFeedbackToken = UUID()
     @State private var isLoadingOlderMessages = false
-    @State private var isKeyboardShown = false
+    @State private var keyboard = NativeLiveKeyboardPhase.hidden
     @State private var isAtEnd = false
     @State private var isAtTop = true
     @State private var fitsScreen = false
@@ -132,11 +133,9 @@ struct NativeLiveMessageSurface: View {
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.top, for: .alignment)
             // Move the latest message together with the keyboard, both ways.
-            // Only then: streamed or replaced content must not move the
-            // viewport. Focus changes first and "did" arrives last, so the two
-            // differ exactly while the keyboard is on its way.
+            // Only then: streamed or replaced content must not move the viewport.
             .defaultScrollAnchor(
-                isComposerFocused != isKeyboardShown && scrollState.shouldFollowContent
+                isKeyboardMoving && scrollState.shouldFollowContent
                     ? .bottom : nil,
                 for: .sizeChanges
             )
@@ -147,20 +146,7 @@ struct NativeLiveMessageSurface: View {
                 if isAtEnd { scrollPosition.scrollTo(edge: .bottom) }
                 else { withAnimation(.snappy) { scrollToEnd(proxy) } }
             }
-            .onReceive(
-                NotificationCenter.default.publisher(
-                    for: UIResponder.keyboardDidShowNotification
-                )
-            ) { _ in
-                isKeyboardShown = true
-            }
-            .onReceive(
-                NotificationCenter.default.publisher(
-                    for: UIResponder.keyboardDidHideNotification
-                )
-            ) { _ in
-                isKeyboardShown = false
-            }
+            .onReceive(NativeLiveKeyboardPhase.changes) { keyboard = $0 }
             .refreshable {
                 guard !isTurnInFlight else { return }
                 await onRefresh()
@@ -192,7 +178,7 @@ struct NativeLiveMessageSurface: View {
                 // must not issue another scroll command and amplify the handoff,
                 // unless it leaves the viewport beyond the end.
                 if metrics.height > old.height && old.nearBottom && scrollState.shouldFollowContent && preservedAnchor == nil { scrollToBottom(proxy) }
-                leaveEmptySpace(proxy, shrunk: metrics.height < old.height)
+                leaveEmptySpace(proxy, mayRestBeyondEnd: metrics.height < old.height || metrics.viewport > old.viewport)
             }
             .onScrollPhaseChange { _, phase in
                 let interacting = phase == .tracking || phase == .interacting || phase == .decelerating
@@ -338,19 +324,32 @@ struct NativeLiveMessageSurface: View {
             if !isAtTop { scrollPosition.scrollTo(edge: .top) }
         } else {
             proxy.scrollTo(bottomAnchorID, anchor: .bottom)
+            // Only a list positioned at its edge comes along with the keyboard.
+            if isKeyboardMoving { scrollPosition.scrollTo(edge: .bottom) }
         }
+    }
+
+    /// Focus changes first, the keyboard follows. One that leaves before it was
+    /// fully up never reports that it was.
+    private var isKeyboardMoving: Bool {
+        keyboard != (isComposerFocused ? .shown : .hidden)
     }
 
     /// When many rows come or go at once, the system may itself leave the list
     /// where it shows none, or beyond its end. Only a touch would bring it back.
-    private func leaveEmptySpace(_ proxy: ScrollViewProxy, shrunk: Bool = false) {
-        guard showsNoRow || shrunk, !isLeavingEmptySpace else { return }
+    private func leaveEmptySpace(_ proxy: ScrollViewProxy, mayRestBeyondEnd: Bool = false) {
+        guard showsNoRow || mayRestBeyondEnd, !isLeavingEmptySpace else { return }
         isLeavingEmptySpace = true
         Task { @MainActor in
             defer { isLeavingEmptySpace = false }
             for step in [0.5, 1, 2, 4, 8, 100] {
                 // A frame or two, in which the rows usually appear by themselves.
-                try? await Task.sleep(for: .milliseconds(30))
+                // A list on its way with the keyboard arrives by itself as well.
+                var viewport: Double
+                repeat {
+                    viewport = viewportHeight
+                    try? await Task.sleep(for: .milliseconds(30))
+                } while viewport != viewportHeight && !showsNoRow
                 guard !scrollState.userIsInteracting else { return }
                 // Asking again for the row it believes to be at does nothing.
                 if showsNoRow {
@@ -402,4 +401,21 @@ private struct NativeLiveScrollMetrics: Equatable {
         atTop = abs(top) <= 1
         fits = height <= viewport
     }
+}
+
+/// Where the system's keyboard is, as it announces it.
+private enum NativeLiveKeyboardPhase {
+    case hidden, rising, shown, leaving
+
+    static let changes: AnyPublisher<Self, Never> = {
+        let phases: [(Notification.Name, Self)] = [
+            (UIResponder.keyboardWillShowNotification, .rising),
+            (UIResponder.keyboardDidShowNotification, .shown),
+            (UIResponder.keyboardWillHideNotification, .leaving),
+            (UIResponder.keyboardDidHideNotification, .hidden)
+        ]
+        return Publishers.MergeMany(phases.map { name, phase in
+            NotificationCenter.default.publisher(for: name).map { _ in phase }
+        }).eraseToAnyPublisher()
+    }()
 }
