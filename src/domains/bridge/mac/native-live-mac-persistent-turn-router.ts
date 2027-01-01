@@ -27,8 +27,7 @@ import {
 import { resolveNativeLiveMacWorkingDirectory } from "./native-live-mac-working-directory-runtime.js";
 
 /** An edit or retry always starts a new native process. On a busy Mac that can
- * take longer than the 8 seconds an ordinary resume is given. Keep this well
- * inside the 60s reservation, which is not renewed until the session is open. */
+ * take longer than the 8 seconds an ordinary resume is given. */
 const REWIND_STARTUP_TIMEOUT_MS = 30_000;
 
 export type NativeLiveMacPersistentBackgroundOwner = Readonly<{
@@ -169,14 +168,8 @@ export class NativeLiveMacPersistentTurnRouter {
         this.assertSlot(slot);
         if (cwd !== this.binding.workingDirectory) throw new Error("Persistent command changed working directory.");
       }
-      if (!this.binding) await this.open(slot);
-      this.assertSlot(slot);
-      if (!this.selectionMatches(command)) {
-        await this.binding!.session.applyExecutionSelection!(command.execution_selection);
-        this.assertSlot(slot);
-        this.selection = command.execution_selection ?? null;
-      }
-      if (this.input.relay.renewExecutionLease) {
+      const startLease = async () => {
+        if (!this.input.relay.renewExecutionLease) return;
         slot.lease = new NativeLiveMacExecutionLease({
           // A lost renewal response is not a revocation of an already granted
           // 60s lease. Retry only within that conservative deadline; explicit
@@ -194,7 +187,19 @@ export class NativeLiveMacPersistentTurnRouter {
           onRevoked: async () => { if (this.active === slot && slot.phase === "executing") await this.close("EXECUTION_LEASE_REVOKED"); },
         });
         await slot.lease.start(); this.assertSlot(slot);
+      };
+      // Reopening can use up most of the server's 60s reservation on a busy
+      // Mac, so renew it from before the process starts, not once it is open.
+      const reopening = !this.binding && command.runtime_mode === "resume";
+      if (reopening) await startLease();
+      if (!this.binding) await this.open(slot);
+      this.assertSlot(slot);
+      if (!this.selectionMatches(command)) {
+        await this.binding!.session.applyExecutionSelection!(command.execution_selection);
+        this.assertSlot(slot);
+        this.selection = command.execution_selection ?? null;
       }
+      if (!reopening) await startLease();
       // Queued is an advisory reservation. Only the CLI's exact native start
       // UUID may bind the eventual canonical parent and continuation cursor.
       const bindInput = command.operation === "send" && command.runtime_mode === "resume"

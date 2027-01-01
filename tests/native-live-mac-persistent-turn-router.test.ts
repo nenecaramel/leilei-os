@@ -480,6 +480,43 @@ for (const operation of ["edit", "retry", "send"] as const) for (const late of [
     assert.equal(failure, null); assert.equal(f.launches, 1); assert.deepEqual(f.results, [id(3)]);
   });
 
+// The server's reservation lasts 60s. A slow start must not use it up.
+for (const outcome of ["renewed", "denied before start", "denied during start"] as const)
+  test(`an edit keeps its reservation while the session reopens: ${outcome}`, async t => {
+    const closes: any[] = [];
+    const f = await fixture(t, undefined, undefined, { onSessionClose: value => closes.push(value) });
+    f.setTranscript([{ type: "user", uuid: id(500), parentUuid: null, sessionId: sid }, { type: "assistant", uuid: id(102), parentUuid: id(500), sessionId: sid },
+      { type: "user", uuid: id(600), parentUuid: id(102), sessionId: sid, entrypoint: "sdk-ts" }, { type: "assistant", uuid: id(601), parentUuid: id(600), sessionId: sid, entrypoint: "sdk-ts" }]);
+    const confirmed = deferred<void>(); f.holdStartup(confirmed.promise);
+    let renewals = 0;
+    f.relay.renewExecutionLease = async () => { renewals++; return outcome === "renewed" || (outcome === "denied during start" && renewals === 1); };
+    const turns = async () => { for (let i = 0; i < 50; i++) await new Promise(resolve => setImmediate(resolve)); };
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let failure: Error | null = null;
+    const running = f.run({ ...command(3), operation: "edit", runtime_mode: "resume" }).catch(error => { failure = error as Error; });
+    if (outcome === "denied before start") {
+      await running;
+      assert.match(String(failure), /lease was not renewed/); assert.equal(f.launches, 0, "no process for a turn that is no longer ours");
+      return;
+    }
+    while (f.launches === 0) await turns();
+    await turns();
+    assert.equal(renewals, 1, "renewed before the process starts");
+    t.mock.timers.tick(20_000); await turns();
+    assert.equal(renewals, 2, "renewed again while it is still starting");
+    if (outcome === "denied during start") {
+      await running;
+      assert.ok(failure); assert.equal(f.closes, 1); assert.deepEqual(f.submitted, [], "nothing was sent"); assert.equal(f.registry.size, 0);
+      assert.deepEqual(closes.map(x => x.reasonCode), ["EXECUTION_LEASE_REVOKED", "EXECUTION_LEASE_REVOKED"]);
+      t.mock.timers.tick(60_000); await turns(); assert.equal(renewals, 2, "a denied reservation is not asked for again");
+      return;
+    }
+    confirmed.resolve();
+    f.finish((await f.inputs.next()).value!.uuid); await running;
+    assert.equal(failure, null); assert.deepEqual(f.results, [id(3)]);
+    t.mock.timers.tick(60_000); await turns(); assert.equal(renewals, 2, "one renewal loop, stopped with the turn");
+  });
+
 test("initial wake restores the original checkpoint and a later human turn reuses that writer", async t => {
   const f = await fixture(t), wake = f.run(command(3, true));
   const input = (await f.inputs.next()).value!; assert.equal(input.uuid, id(3)); assert.equal(input.origin.kind, "task-notification");
