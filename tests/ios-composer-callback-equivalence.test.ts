@@ -43,10 +43,17 @@ test('Composer extraction preserves action guards and model correction bodies', 
   assert.ok(compact(head).includes('canAttach:!isRuntimeTurnActive&&!isSending&&attachments.count<8,onStartVoiceCall:onStartVoiceCall,canStartVoiceCall:canStartVoiceCall'));
 });
 
-test('Moved voice bridge retains every gesture, language binding and accessibility operation', () => {
-  const moved = readFileSync(root + 'ComposerVoiceActionControl.swift', 'utf8');
-  assert.equal(block(moved, 'struct NativeLiveVoiceActionControl:'), block(baseline, 'struct NativeLiveVoiceActionControl:'));
-  assert.equal(block(current(), 'private var voiceActionButton:'), block(baseline, 'private var voiceActionButton:'));
+// What the hold decides is run in native-live-voice-controller.test.ts; this
+// checks only that the gesture reaches it and that both endings are connected.
+test('Voice button reports the finger and ends in either a send or a cancel', () => {
+  const button = block(current(), 'private var voiceActionButton:');
+  assert.ok(button.includes(compact('voiceLanguage: $voiceLanguage, isEnabled: voiceEnabled')));
+  assert.ok(button.includes(compact('next.move(to: finger)')));
+  assert.ok(button.includes(compact('if voiceHold.end() { onVoiceCancel?() } else { onVoiceRelease?() }')));
+  const gesture = block(readFileSync(root + 'ComposerVoiceActionControl.swift', 'utf8'), '@objc func handleLongPress(');
+  assert.ok(gesture.includes(compact('parent.onVoiceMove(recognizer.location(in: recognizer.view))')));
+  const page = compact(readFileSync(root + 'ChatView.swift', 'utf8'));
+  assert.ok(page.includes(compact('onVoiceRelease: { voiceInput.release() }, onVoiceCancel: { voiceInput.cancel() }')));
 });
 
 test('Composer keeps attachment IDs and callback routes through presentation boundaries', () => {

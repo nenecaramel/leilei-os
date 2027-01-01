@@ -344,7 +344,8 @@ struct ChatView: View {
                     onTranscript: sendVoiceMessage
                 )
             },
-            onVoiceRelease: { voiceInput.release() }
+            onVoiceRelease: { voiceInput.release() },
+            onVoiceCancel: { voiceInput.cancel() }
         ) {
             sendMessage()
         }

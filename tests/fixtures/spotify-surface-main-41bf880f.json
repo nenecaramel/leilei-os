@@ -10,7 +10,6 @@
     "ios/LeileiOS/LeileiOS/Chat/MessageSurface/NativeLiveInteractions.swift": "ef2a41a31d11f4ceddca4fa050d5923ec7ebc741e22b5effc0c50d5c72ca45ce",
     "ios/LeileiOS/LeileiOS/Chat/MessageSurface/NativeLiveSpotifyPresentation.swift": "6a4de7a315406ce3a72ed72a4a3dfdcef9120f1b9f438075aa9f906a4f569ccb",
     "ios/LeileiOS/LeileiOS/Chat/MessageSurface/NativeLiveSpotifyCard.swift": "e09a6002e6cf8ac083e4ee0ee490871fc870ffdb1de240530d68a0593a983875",
-    "ios/LeileiOS/LeileiOS/Chat/MessageSurface/NativeLiveAudioPlaybackState.swift": "67d4e73b131341624084315a5f812a000069a7fa2f34bc9bd7fcfef49a1af376",
-    "ios/LeileiOS/LeileiOS/Chat/VoiceInputController.swift": "9907eb5c2d0913cfe9fac1dd4aade82e121aa02cf27784c6974543dc1df463b0"
+    "ios/LeileiOS/LeileiOS/Chat/MessageSurface/NativeLiveAudioPlaybackState.swift": "67d4e73b131341624084315a5f812a000069a7fa2f34bc9bd7fcfef49a1af376"
   }
 }

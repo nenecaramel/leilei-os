@@ -6,6 +6,8 @@ struct NativeLiveVoiceActionControl: UIViewRepresentable {
     let isEnabled: Bool
     let onInteractionBegin: () -> Void
     let onVoicePress: () -> Void
+    /// The finger while held, from this control's top left corner.
+    let onVoiceMove: (CGPoint) -> Void
     let onVoiceRelease: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -54,7 +56,7 @@ struct NativeLiveVoiceActionControl: UIViewRepresentable {
         view.accessibilityLabel =
             "Voice input, "
             + voiceLanguage.displayName
-            + ". Tap to choose language, hold to dictate and send"
+            + ". Tap to choose language, hold to dictate and send, slide up to cancel"
     }
 
     final class Coordinator:
@@ -104,6 +106,10 @@ struct NativeLiveVoiceActionControl: UIViewRepresentable {
                 parent.onInteractionBegin()
                 voiceHoldActive = true
                 parent.onVoicePress()
+
+            case .changed:
+                guard voiceHoldActive else { return }
+                parent.onVoiceMove(recognizer.location(in: recognizer.view))
 
             case .ended, .cancelled, .failed:
                 guard voiceHoldActive else { return }

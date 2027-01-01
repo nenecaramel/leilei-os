@@ -145,6 +145,8 @@ final class VoiceInputController: ObservableObject {
             try session.setCategory(.record, mode: .measurement, options: .duckOthers)
             try session.setActive(true)
             ownsAudioSession = true
+            // Otherwise the tap felt on entering the cancel area is muted.
+            try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.requiresOnDeviceRecognition = true
             request.shouldReportPartialResults = true
