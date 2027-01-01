@@ -851,6 +851,21 @@ test("turn handle interrupt cannot hang when the SDK iterator stays open", async
   assert.equal(closeCalls, 1);
 });
 
+test("a stop before the resumed session confirms itself is INTERRUPTED, not a session conflict", async () => {
+  const handle = await createAgentSdkTurnHandle({
+    prompt: "stopped at once", environment: {}, mode: "resume", parentProviderSessionId: "original",
+    resume: "original", resumeSessionAt: "checkpoint", requireSameSessionBeforePrompt: true,
+    queryImpl: () => ({
+      close() {},
+      async interrupt() { return { still_queued: [] }; },
+      async *[Symbol.asyncIterator]() { await new Promise(() => {}); },
+    }),
+  });
+  const completion = handle.start();
+  await handle.interrupt();
+  await assert.rejects(completion, error => error.runtimeCode === "INTERRUPTED");
+});
+
 test("turn handle hard abort remains separate from graceful interrupt", async () => {
   let release;
   let started;

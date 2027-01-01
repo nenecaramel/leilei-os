@@ -828,7 +828,8 @@ export class AgentSdkTurnHandle {
           terminalFailure = message;
         }
       }
-      if (this.settleNativeIdentity && !this.nativeIdentityConfirmed) {
+      // A stop can land before init; that is the owner's stop, not a conflict.
+      if (this.settleNativeIdentity && !this.nativeIdentityConfirmed && !this.interruptReceipt) {
         throw runtimeError("Native resume ended before confirming session identity.", { runtimeCode: "PROVIDER_SESSION_CONFLICT" });
       }
     } catch (cause) {
