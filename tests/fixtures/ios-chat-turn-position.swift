@@ -240,6 +240,50 @@ struct LaidOutHeight: ViewModifier, Animatable {
         window.isHidden = true
     }
 
+    /// The system lays the page out inside its own animation, as it does when
+    /// the keyboard leaves. Rows are drawn where they belong from the start: an
+    /// animated one flies in from the top of the conversation.
+    static func lands(_ scene: UIWindowScene, _ theme: ChatTheme) async {
+        let inputs = TurnInputs(), model = AppModel()
+        model.nativeLiveConversationRows = (0..<30).map { row($0, lines: [1, 9, 2, 24, 3][$0 % 5]) }
+        inputs.bottomInset = 390
+        let host = UIHostingController(rootView: TurnHost(inputs: inputs, theme: theme).environmentObject(model))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host; window.makeKeyAndVisible()
+        await pause(0.8)
+        guard let list = TurnRecorder.list(in: host.view) else { return expect(false, "\(theme): list to land in exists") }
+        var away: [String] = [], seen = 0
+        func look(_ name: String) async {
+            for _ in 0..<20 {
+                await pause(0.016)
+                let drawnTop = list.layer.presentation()?.bounds.minY ?? list.bounds.minY
+                for view in list.subviews where view.frame.width == list.bounds.width && !(view is UIRefreshControl) && view.frame.intersects(list.bounds) {
+                    guard let drawn = view.layer.presentation() else { continue }
+                    seen += 1
+                    let distance = (drawn.frame.minY - drawnTop) - (view.frame.minY - list.bounds.minY)
+                    if abs(distance) > 1 || abs(drawn.bounds.height - view.bounds.height) > 1 { away.append("\(name): \(Int(distance))") }
+                }
+            }
+        }
+        func animated(_ change: () -> Void) {
+            UIView.animate(withDuration: 0.3) { change(); host.view.setNeedsLayout(); host.view.layoutIfNeeded() }
+        }
+        animated { inputs.pending = send(); model.nativeLiveConversationRows.append(row(400, lines: 3)) }
+        await look("a message is sent")
+        animated { inputs.bottomInset = 100 }
+        await look("the keyboard leaves")
+        animated { model.nativeLiveConversationRows[30] = row(400, lines: 12) }
+        await look("a row grows")
+        list.setContentOffset(CGPoint(x: 0, y: list.contentOffset.y - 1500), animated: false)
+        await pause(0.3)
+        animated { inputs.pending = nil; model.nativeLiveConversationRows.append(row(401, lines: 2)) }
+        animated { inputs.pending = send() }
+        await look("sent from further up")
+        expect(seen > 100, "\(theme): rows were looked at: \(seen)")
+        expect(away.isEmpty, "\(theme): rows are drawn where they belong; away: \(away.count) \(away.prefix(6))")
+        window.isHidden = true
+    }
+
     /// Reading further up: whatever happens around the message being read, it
     /// stays where it is on the screen. Measured on the painted row itself.
     static func reads(_ scene: UIWindowScene, _ theme: ChatTheme) async {
@@ -326,6 +370,7 @@ final class TurnSceneDelegate: NSObject, UIWindowSceneDelegate {
                 await TurnChecks.short(scene, theme)
                 await TurnChecks.first(scene, theme)
                 await TurnChecks.sends(scene, theme)
+                await TurnChecks.lands(scene, theme)
                 await TurnChecks.reads(scene, theme)
                 await TurnChecks.jumps(scene, theme)
             }
