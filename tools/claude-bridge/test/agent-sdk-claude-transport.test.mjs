@@ -2129,6 +2129,8 @@ test("local resume recovers a proven SDK interrupted failed turn without admitti
     {type:"user",uuid:"tool-result",parentUuid:"tool",promptId,message:{content:[{type:"tool_result",tool_use_id:"call",content:"synthetic result"}]}},
     {type:"user",uuid:"interrupted",parentUuid:"tool-result",promptId,message:{content:[{type:"text",text:"[Request interrupted by user for tool use]"}]}},
   ].map(row => ({sessionId,entrypoint:"sdk-ts",...row}));
+  const droppedTail = (change = {}) => [{type:"user",uuid:"dropped",parentUuid:cp,promptId,rowSource:"harness",hostSaysNotTyped:true,
+    droppedPromptUuids:[failed],sessionId,entrypoint:"sdk-ts",message:{content:[{type:"text",text:"[Request interrupted by user]"}]},...change}];
   // Claude Code records where it stored the pictures right behind the input.
   const withPicture = tail => {
     tail[0].message.content=[{type:"image",source:{type:"base64",media_type:"image/jpeg",data:"AAAA"}},{type:"text",text:"synthetic failed turn"}];
@@ -2162,6 +2164,19 @@ test("local resume recovers a proven SDK interrupted failed turn without admitti
     ["different tool result prompt ID", tail => {tail[4].promptId="other";return tail;}, [failed], false],
     ["text alongside interruption marker", tail => {tail.at(-1).message.content.push({type:"text",text:"real user text"});return tail;}, [failed], false],
     ["real later user turn", tail => [...tail,{type:"user",uuid:"desktop",parentUuid:"interrupted",entrypoint:"claude-desktop",sessionId,message:{content:"new turn"}}], [failed], false],
+    // Stopped before Claude Code recorded the input: only its closing marker is
+    // left, naming the prompt it dropped.
+    ["stopped before the input was recorded", () => droppedTail(), [failed], true],
+    ["re-delivery of an input stopped before it was recorded", () => droppedTail(), [], true, true],
+    ["a later failed input behind a dropped one", () => [...droppedTail(),{type:"user",uuid:failed,parentUuid:"dropped",entrypoint:"sdk-ts",sessionId,message:{content:"synthetic failed turn"}}], [failed], true],
+    ["a dropped prompt the server never failed", () => droppedTail(), [], false],
+    ["one of two dropped prompts unknown", () => droppedTail({droppedPromptUuids:[failed,"unknown"]}), [failed], false],
+    ["a marker naming no dropped prompt", () => droppedTail({droppedPromptUuids:[]}), [failed], false],
+    ["a marker without the dropped prompt field", () => droppedTail({droppedPromptUuids:undefined}), [failed], false],
+    ["Desktop marker for a dropped prompt", () => droppedTail({entrypoint:"claude-desktop"}), [failed], false],
+    ["dropped marker from another session", () => droppedTail({sessionId:"another-session"}), [failed], false],
+    ["typed text posing as a dropped marker", () => droppedTail({message:{content:"new turn"}}), [failed], false],
+    ["a reply behind a dropped marker", () => [...droppedTail(),{type:"assistant",uuid:"reply",parentUuid:"dropped",entrypoint:"sdk-ts",sessionId,message:{content:[{type:"text",text:"reply"}]}}], [failed], false],
   ];
   for (const [name, mutate, evidence, allowed, redelivery] of cases) {
     await t.test(name, async () => {

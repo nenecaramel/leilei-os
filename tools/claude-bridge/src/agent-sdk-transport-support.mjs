@@ -153,19 +153,33 @@ export function nonblankString(value) {
   return typeof value === "string" && value.trim() ? value : null;
 }
 
+function isInterruptionMarker(entry) {
+  const content = entry?.message?.content;
+  const text = typeof content === "string" ? content
+    : Array.isArray(content) && content.length === 1 && content[0]?.type === "text"
+      ? content[0].text : null;
+  return entry?.type === "user" && [
+    "[Request interrupted by user]",
+    "[Request interrupted by user for tool use]",
+  ].includes(text);
+}
+
+// A stop that lands before Claude Code recorded the input leaves only the
+// closing marker, which names the prompts it dropped. It stands for those
+// inputs, so it needs the same evidence as they would: all of them approved.
+export function isSdkDroppedInputMarker(entry, approvedInputs, sessionId) {
+  return isInterruptionMarker(entry)
+    && entry.entrypoint === "sdk-ts" && entry.sessionId === sessionId
+    && Array.isArray(entry.droppedPromptUuids) && entry.droppedPromptUuids.length > 0
+    && entry.droppedPromptUuids.every(id => approvedInputs.has(id));
+}
+
 // Only a backend-confirmed failed input (or this exact re-delivery input)
 // may explain generated residue. An SDK-owned closing interruption marker,
 // bound to the same prompt ID, proves the tail is not a new Desktop turn.
 export function sdkInterruptedTailStart(entries, approvedInputs, sessionId) {
   const end = entries.at(-1);
-  const content = end?.message?.content;
-  const text = typeof content === "string" ? content
-    : Array.isArray(content) && content.length === 1 && content[0]?.type === "text"
-      ? content[0].text : null;
-  if (end?.type !== "user" || ![
-    "[Request interrupted by user]",
-    "[Request interrupted by user for tool use]",
-  ].includes(text) || !nonblankString(end.promptId)) return null;
+  if (!isInterruptionMarker(end) || !nonblankString(end.promptId)) return null;
   const start = entries.findLastIndex(entry => entry.type === "user"
     && approvedInputs.has(entry.uuid) && entry.promptId === end.promptId);
   if (start < 0 || start === entries.length - 1) return null;

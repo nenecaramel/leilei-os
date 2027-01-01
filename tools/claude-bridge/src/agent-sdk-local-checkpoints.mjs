@@ -2,7 +2,7 @@ import { durableCheckpointPrefix } from "./provider-checkpoint-prefix.mjs";
 import {
   runtimeError,
   nonblankString,
-  sdkInterruptedTailStart,
+  isSdkDroppedInputMarker, sdkInterruptedTailStart,
   sdkRefusalTailStart,
   sdkAuthenticationFailureTailStart,
   sdkFailedReplyTailStart,
@@ -137,6 +137,11 @@ export class AgentSdkLocalCheckpoints {
     const unprovenSuffix = interruptedStart === null ? orderedSuffix : orderedSuffix.slice(0, interruptedStart);
     for (const entry of unprovenSuffix) {
       if (isImageSourceNotice(entry)) continue;
+      if (isSdkDroppedInputMarker(entry, approvedInputs, sessionId)) {
+        sameCanonicalTurn = false;
+        failedInputOnly = true;
+        continue;
+      }
       const toolResult = entry.type === "user" && Array.isArray(entry.message?.content)
         && entry.message.content.length > 0
         && entry.message.content.every(block => block?.type === "tool_result");
