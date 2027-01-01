@@ -37,13 +37,13 @@ func nativeLiveMessageList<Pagination: View>(
             }
         }
 
+        // Holds the bottom inset, so that the last row's end is the list's end.
         Color.clear
-            .frame(height: 1)
+            .frame(height: 1 + ChatPresentationLayout.messageVerticalInset)
             .id(bottomAnchorID)
     }
     .padding(.horizontal, ChatPresentationLayout.messageGutter)
     .padding(.top, ChatPresentationLayout.messageVerticalInset)
-    .padding(.bottom, ChatPresentationLayout.messageVerticalInset)
 }
 
 struct NativeLiveRowFramesKey: PreferenceKey {
