@@ -26,6 +26,11 @@ import {
 } from "./native-live-mac-session-registry.js";
 import { resolveNativeLiveMacWorkingDirectory } from "./native-live-mac-working-directory-runtime.js";
 
+/** An edit or retry always starts a new native process. On a busy Mac that can
+ * take longer than the 8 seconds an ordinary resume is given. Keep this well
+ * inside the 60s reservation, which is not renewed until the session is open. */
+const REWIND_STARTUP_TIMEOUT_MS = 30_000;
+
 export type NativeLiveMacPersistentBackgroundOwner = Readonly<{
   conversationId: string; generationId: string;
   source: Readonly<{ prepareId: string; requestId: string }> | null;
@@ -672,7 +677,7 @@ export class NativeLiveMacPersistentTurnRouter {
       : this.input.registry.openExisting({ ...input, restore: {
           sessionId: command.parent_provider_session_id!, checkpointId: command.parent_provider_checkpoint_id!,
           inputId: slot.inputId, source: command.operation === "wake" ? "task-notification" : "human",
-          ...(command.operation === "edit" || command.operation === "retry" ? { rewind: true } : {}),
+          ...(command.operation === "edit" || command.operation === "retry" ? { rewind: true, timeoutMs: REWIND_STARTUP_TIMEOUT_MS } : {}),
         } });
     this.generationId = this.input.registry.getGenerationId(command.conversation_id);
     this.binding = await opening;
