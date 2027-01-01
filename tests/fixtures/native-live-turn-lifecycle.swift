@@ -121,6 +121,8 @@ func rows(_ snapshot: NativeLiveCurrentPathSnapshot?, _ pending: NativeLivePendi
 let send = NativeLivePendingOperation(kind:.send(text:"New"),baselineSyncToken:nil)
 let initial = rows(snapshot(prefix),send)
 expect(initial.count == 4,"Send first frame immediately has one user and one assistant")
+expect(initial[2].startedAt == send.startedAt,"a sent message has its time before the server answers")
+expect(initial[1].startedAt == initial[1].assistant?.timestamp && initial[1].endedAt == start,"a saved reply knows when it began and ended")
 let userID = initial[2].id, assistantID = initial[3].id
 expect(initial[3].assistant?.header == "Thinking…","first frame Thinking")
 identities.bind(send,prepared:prepared("pSend",user:"uNew"),snapshot:snapshot(prefix))
@@ -303,8 +305,9 @@ expect(monotonic.questionActivities[0].statusLabel == "Answered" && !monotonic.h
 // Edit backend failure rolls back the canonical tree without an orphan optimistic row.
 assembler = .init(); identities = .init()
 let edit = NativeLivePendingOperation(kind:.edit(targetUserMessageID:"uB",text:"Edited"),baselineSyncToken:nil)
-_ = rows(old,edit)
+expect(rows(old,edit)[2].startedAt == edit.startedAt,"an edited message is sent now, not when the original was")
 let rollback = rows(old)
+expect(rollback[2].startedAt == start,"failed edit restores the original time")
 expect(rollback.count == 4 && rollback[2].user?.copyText == "B" && rollback[3].assistant?.copyText == "Old answer B","failed edit rolls back entire original branch")
 expect(rollback[3].assistant!.header.isEmpty && rollback[3].assistant!.timestamp == start,"failed edit restores original timestamp-only presentation without optimistic duration")
 var ui = NativeLiveMessageUIStateStore()

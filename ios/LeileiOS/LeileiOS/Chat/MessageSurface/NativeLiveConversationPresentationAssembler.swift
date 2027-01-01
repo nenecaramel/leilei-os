@@ -102,7 +102,7 @@ struct NativeLiveConversationPresentationAssembler {
            conversationID == nil || history.conversationId == conversationID {
             rows = history.messages.map { message in
                 var row = NativeLiveConversationRowPresentation(id:"history:\(history.conversationId):\(message.ordinal)",user:nil,userBacking:nil,assistant:nil)
-                row.historyMessage = message; row.historyTimeZone = history.timeZone
+                row.historyMessage = message; row.historyTimeZone = history.timeZone; row.startedAt = message.time
                 return row
             }
             var divider = NativeLiveConversationRowPresentation(id:"history:\(history.conversationId):fork",user:nil,userBacking:nil,assistant:nil)
@@ -117,13 +117,17 @@ struct NativeLiveConversationPresentationAssembler {
             if message.role == "user" {
                 var source = NativeLiveMessagePresentationSource.canonical(message)
                 var stable = identities.userID(message.id)
+                var sentAt = message.createdAt
                 if let operation = pendingOperation, let target = operation.targetUserMessageID,
                    message.id == target || message.id == binding?.userMessageID {
                     stable = pendingIDs!.user
-                    if let text = operation.editedText { source = .edit(message,text:text,attachments:operation.presentationAttachments) }
+                    if let text = operation.editedText {
+                        source = .edit(message,text:text,attachments:operation.presentationAttachments)
+                        sentAt = operation.startedAt
+                    }
                 }
                 let presentation = NativeLiveMessagePresentationProjector.project(source,presentationNamespace:stable)
-                rows.append(.init(id:stable,user:presentation,userBacking:message,assistant:nil))
+                rows.append(.init(id:stable,user:presentation,userBacking:message,assistant:nil,startedAt:sentAt))
                 compactions[stable] = message.compaction
             } else {
                 let inferredPrepare = unattributedPrepareID(message)
@@ -137,7 +141,7 @@ struct NativeLiveConversationPresentationAssembler {
                 if let prepare, let pendingIDs, prepare == binding?.prepareID { stable = pendingIDs.assistant }
                 canonicalIDs[message.id] = stable
                 let turn = makeTurn(id:stable,message:message,runtime:surface,background:foreground != nil ? background : nil,pending:nil,identities:identities,canonicalUserMessageIDs:canonicalUserMessageIDs,now:now,inferredPrepareID:inferredPrepare)
-                rows.append(.init(id:stable,user:nil,userBacking:nil,assistant:turn))
+                rows.append(.init(id:stable,user:nil,userBacking:nil,assistant:turn,startedAt:turn.timestamp,endedAt:message.completedAt ?? message.createdAt))
                 compactions[stable] = message.compaction
                 if let prepare { consumedPrepare.insert(prepare) }
             }
@@ -145,11 +149,11 @@ struct NativeLiveConversationPresentationAssembler {
         if let operation = pendingOperation {
             let ids = pendingIDs!
             if operation.isSend && !rows.contains(where: { $0.id == ids.user }) {
-                rows.append(.init(id:ids.user,user:NativeLiveMessagePresentationProjector.project(.send(messageID:ids.user,text:operation.sendText ?? "",attachments:operation.presentationAttachments,inputMode:operation.inputMode),presentationNamespace:ids.user),userBacking:nil,assistant:nil))
+                rows.append(.init(id:ids.user,user:NativeLiveMessagePresentationProjector.project(.send(messageID:ids.user,text:operation.sendText ?? "",attachments:operation.presentationAttachments,inputMode:operation.inputMode),presentationNamespace:ids.user),userBacking:nil,assistant:nil,startedAt:operation.startedAt))
             }
             if !rows.contains(where: { $0.id == ids.assistant }) {
                 let turn = makeTurn(id:ids.assistant,message:nil,runtime:runtime,pending:operation,identities:identities,canonicalUserMessageIDs:canonicalUserMessageIDs,now:now)
-                rows.append(.init(id:ids.assistant,user:nil,userBacking:nil,assistant:turn))
+                rows.append(.init(id:ids.assistant,user:nil,userBacking:nil,assistant:turn,startedAt:turn.timestamp))
             }
         } else if let runtime, !consumedPrepare.contains(runtime.prepareID), let user = runtime.userMessageID,
                   messages.contains(where: { $0.role == "user" && $0.id == user }) || recoveredBinding.flatMap({ retainedUsers[$0.stableUserID] }) != nil {
@@ -159,7 +163,7 @@ struct NativeLiveConversationPresentationAssembler {
             // An active retry/edit owns its parent slot. Old siblings belong only to history.
             rows.removeAll { $0.assistant?.parentUserMessageID == user }
             let turn = makeTurn(id:stable,message:nil,runtime:runtime,pending:nil,identities:identities,canonicalUserMessageIDs:canonicalUserMessageIDs,now:now)
-            rows.append(.init(id:stable,user:nil,userBacking:nil,assistant:turn))
+            rows.append(.init(id:stable,user:nil,userBacking:nil,assistant:turn,startedAt:turn.timestamp))
         }
         for row in rows {
             if let turn = row.assistant, let user = turn.parentUserMessageID { visibleAssistantIDsByUser[user] = row.id }
