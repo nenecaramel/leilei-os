@@ -92,8 +92,7 @@ struct ChatView: View {
                     },
                     onEditMessage: { message in
                         beginEditing(message)
-                    },
-                    isComposerFocused: isComposerFocused
+                    }
                 )
                 // Messages dissolve behind the composer, before the bottom bar.
                 // Measured from the transcript's own edge, the composer's top,

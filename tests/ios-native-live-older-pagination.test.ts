@@ -18,7 +18,7 @@ const conversationCoordination = fs.readFileSync(
 test("iOS chat makes truncated Native Live history explicit", () => {
   assert.match(
     surface,
-    /if snapshot\?\.olderCursor != nil \{[\s\S]*NativeLivePaginationLabel\(isLoadingOlderMessages: isLoadingOlderMessages\)/,
+    /hasOlder: snapshot\?\.olderCursor != nil,[\s\S]*source\.hasOlder[\s\S]*NativeLivePaginationLabel\(isLoadingOlderMessages: isLoadingOlderMessages\)/,
   );
   assert.match(paginationPresentation, /struct NativeLivePaginationLabel:[\s\S]*Text\([\s\S]*"还有更早消息"/);
   assert.match(paginationPresentation, /isLoadingOlderMessages[\s\S]*\? "Loading…"[\s\S]*: "还有更早消息"/);
@@ -35,11 +35,11 @@ test("iOS chat makes truncated Native Live history explicit", () => {
 test("pull to refresh does not silently mean load older history", () => {
   assert.match(
     surface,
-    /\.refreshable \{[\s\S]*await onRefresh\(\)[\s\S]*\}/,
+    /onRefresh: \{\s*guard !isTurnInFlight else \{ return \}\s*await onRefresh\(\)\s*\}/,
   );
   assert.doesNotMatch(
     surface,
-    /\.refreshable \{[\s\S]{0,240}await onLoadOlder\(\)/,
+    /onRefresh: \{[\s\S]{0,240}await onLoadOlder\(\)/,
   );
 });
 

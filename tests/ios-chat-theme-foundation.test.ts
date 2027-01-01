@@ -118,8 +118,11 @@ test('iMessage uses a native safe-area inset with no opaque system bottom bar', 
 
 test('Both chat themes use native interactive dismissal, including empty scroll surfaces', () => {
   const surface = read('Chat/NativeLiveMessageSurface.swift');
-  assert.equal((surface.match(/\.scrollDismissesKeyboard\(\.interactively\)/g) ?? []).length, 2);
-  assert.equal((surface.match(/\.scrollBounceBehavior\(\.always\)/g) ?? []).length, 2);
+  const transcript = read('Chat/MessageSurface/ChatTranscript.swift');
+  assert.match(surface, /\.scrollDismissesKeyboard\(\.interactively\)/);
+  assert.match(surface, /\.scrollBounceBehavior\(\.always\)/);
+  assert.match(transcript, /keyboardDismissMode = \.interactive\n/);
+  assert.match(transcript, /alwaysBounceVertical = true/);
   assert.match(surface, /static func scrollableState<Content: View>/);
   assert.match(surface, /content\(\)\s*\.frame\(maxWidth: \.infinity, minHeight: geometry\.size\.height\)/);
   assert.equal((surface.match(/scrollableState \{/g) ?? []).length, 5);
@@ -195,12 +198,10 @@ test('Only iMessage text adopts split, mirrored bubbles and native typography', 
 
 
 test('theme-aware rows and process sections keep their routing and conditions', () => {
-  const list = read('Chat/MessageSurface/NativeLiveMessageList.swift');
   const surface = read('Chat/NativeLiveMessageSurface.swift');
   const assistant = read('Chat/MessageSurface/NativeLiveAssistantTurnRow.swift');
   const bubble = read('Chat/MessageSurface/NativeLiveIMessageTextBubbles.swift');
 
-  assert.match(list, /LazyVStack\(spacing: rowSpacing\)/);
   assert.match(surface, /@Environment\(\\\.chatTheme\) private var chatTheme/);
 
   // Extra process spacing applies only between sections that are present.
@@ -365,13 +366,11 @@ test('iMessage scroll-to-latest stays inside viewport above composer while Origi
   const chat = read('Chat/ChatView.swift');
   const viewport = surface.slice(
     surface.indexOf('    private func messageList('),
-    surface.indexOf('    private func loadOlderButton(')
+    surface.indexOf('    private var loadOlderButton:')
   );
-  assert.match(viewport, /\.scrollClipDisabled\(chatTheme != \.iMessage\)/);
   assert.match(viewport, /\.overlay\(alignment: \.bottom\)/);
-  assert.match(viewport, /scrollState\.shouldShowReturnToBottom/);
-  assert.match(viewport, /scrollState\.returnToBottom\(\)/);
-  assert.match(viewport, /scrollPosition\.scrollTo\(edge: \.bottom\)/);
+  assert.match(viewport, /onLatestVisible: \{ isLatestVisible = \$0 \}/);
+  assert.match(viewport, /if !isLatestVisible \{\s*Button \{\s*latestRequest\.show\(gliding: true\)/);
 });
 
 

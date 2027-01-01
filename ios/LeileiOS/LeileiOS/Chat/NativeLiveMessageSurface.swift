@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 import QuickLook
 import CryptoKit
@@ -21,28 +20,18 @@ struct NativeLiveMessageSurface: View {
     let onRefresh: () async -> Void
     let onLoadOlder: () async -> Void
     let onEditMessage: (NativeLiveCurrentPathMessage) -> Void
-    var isComposerFocused = false
 
     @EnvironmentObject private var appModel: AppModel
     @Environment(\.chatTheme) private var chatTheme
-    private let bottomAnchorID = "native-live-chat-bottom"
-    @State private var scrollState = NativeLiveConversationScrollState()
-    @State private var scrollPosition = ScrollPosition()
-    @State private var rowFrames: [String:CGRect] = [:]
-    @State private var anchorReplacementID: String?
-    @State private var preservedAnchor: NativeLiveConversationScrollState.Anchor?
-    @State private var contentOffset: Double = 0
-    @State private var contentTop: Double = 0
-    @State private var viewportHeight: Double = 0
-    @State private var isLeavingEmptySpace = false
+    @Environment(\.iMessageWallpaperVisible) private var iMessageWallpaperVisible
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var latestRequest = ChatLatestRequest()
+    @State private var isLatestVisible = true
     @State private var copiedMessageID: String?
     @State private var copyFeedbackText: String?
     @State private var copyFeedbackToken = UUID()
     @State private var isLoadingOlderMessages = false
-    @State private var keyboard = NativeLiveKeyboardPhase.hidden
-    @State private var isAtEnd = false
-    @State private var isAtTop = true
-    @State private var fitsScreen = false
 
     var body: some View {
         Group {
@@ -107,91 +96,50 @@ struct NativeLiveMessageSurface: View {
     private func messageList(
         _ snapshot: NativeLiveCurrentPathSnapshot?
     ) -> some View {
-        let rows = appModel.nativeLiveConversationRows
-        return ScrollViewReader { proxy in
-            ScrollView {
-                nativeLiveMessageList(
-                    rows: rows,
+        GeometryReader { geometry in
+            ChatTranscript(
+                source: TranscriptSource(
+                    rows: appModel.nativeLiveConversationRows,
                     currentHeadMessageID: snapshot?.currentHeadMessageId,
-                    isTurnInFlight: isTurnInFlight,
                     copiedMessageID: copiedMessageID,
-                    bottomAnchorID: bottomAnchorID,
-                    onCopyMessage: { copyMessage($0, messageID: $1) },
-                    onEditMessage: onEditMessage,
-                    onResolveRuntimeInteraction: onResolveRuntimeInteraction,
-                    rowSpacing: rowSpacing,
-                    pagination: { loadOlderButton(snapshot) }
-                )
-            }
-            // Scroll observation and lifecycle: order and owner intentionally unchanged.
-            .scrollDismissesKeyboard(.interactively)
-            .scrollBounceBehavior(.always)
-            // iMessage's composer is a translucent separate safe-area inset.
-            // Do not let oversized transcript content paint underneath it.
-            // Original preserves its existing unclipped scrolling surface.
-            .scrollClipDisabled(chatTheme != .iMessage)
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .defaultScrollAnchor(.top, for: .alignment)
-            // Move the latest message together with the keyboard, both ways.
-            // Only then: streamed or replaced content must not move the viewport.
-            .defaultScrollAnchor(
-                isKeyboardMoving && scrollState.shouldFollowContent
-                    ? .bottom : nil,
-                for: .sizeChanges
-            )
-            // The anchor only holds a transcript that was positioned at its edge.
-            // One already there needs no move: animating it would lag the keyboard.
-            .onChange(of: isComposerFocused) {
-                guard scrollState.shouldFollowContent, !fitsScreen else { return }
-                if isAtEnd { scrollPosition.scrollTo(edge: .bottom) }
-                else { withAnimation(.snappy) { scrollToEnd(proxy) } }
-            }
-            .onReceive(NativeLiveKeyboardPhase.changes) { keyboard = $0 }
-            .refreshable {
-                guard !isTurnInFlight else { return }
-                await onRefresh()
-            }
-            .coordinateSpace(name:"native-live-viewport")
-            .scrollPosition($scrollPosition)
-            .onPreferenceChange(NativeLiveRowFramesKey.self) { frames in
-                if let operation = pendingOperation, !operation.isSend { captureReplacementAnchor(operation) }
-                rowFrames = frames
-                preservedAnchor = scrollState.preservedAnchor(before:preservedAnchor,survivingIDs:Set(rows.map(\.id)),replacementID:anchorReplacementID)
-                if let anchor = preservedAnchor, let frame = frames[anchor.stableID] {
-                    preservedAnchor = nil; anchorReplacementID = nil
-                    scrollPosition.scrollTo(y:max(0,contentOffset + frame.minY - anchor.relativeOffset))
+                    hasOlder: snapshot?.olderCursor != nil,
+                    isLoadingOlder: isLoadingOlderMessages,
+                    isTurnInFlight: isTurnInFlight
+                ),
+                rows: Self.transcriptRows,
+                loaderID: TranscriptRow.loaderID,
+                surroundings: RowSurroundings(
+                    chatTheme: chatTheme,
+                    isWallpaperVisible: iMessageWallpaperVisible,
+                    colorScheme: colorScheme,
+                    scenePhase: scenePhase
+                ),
+                conversationID: conversationID,
+                latestRequest: latestRequest,
+                spacing: chatTheme == .iMessage ? ChatPresentationLayout.iMessageTurnSpacing : ChatPresentationLayout.turnSpacing,
+                verticalInset: ChatPresentationLayout.messageVerticalInset,
+                insets: geometry.safeAreaInsets,
+                onLatestVisible: { isLatestVisible = $0 },
+                onRefresh: {
+                    guard !isTurnInFlight else { return }
+                    await onRefresh()
                 }
-                leaveEmptySpace(proxy)
+            ) { row in
+                transcriptRow(row)
+                    .padding(.horizontal, ChatPresentationLayout.messageGutter)
+                    .environmentObject(appModel)
+                    .environment(\.chatTheme, chatTheme)
+                    .environment(\.iMessageWallpaperVisible, iMessageWallpaperVisible)
+                    .environment(\.colorScheme, colorScheme)
+                    .environment(\.scenePhase, scenePhase)
+                    .environment(\.nativeLiveCopyFeedback) { showCopyFeedback($0) }
             }
-            .onScrollGeometryChange(for:NativeLiveScrollMetrics.self) { geometry in
-                .init(geometry)
-            } action: { old, metrics in
-                contentOffset = metrics.offset
-                contentTop = metrics.top
-                viewportHeight = metrics.viewport
-                isAtEnd = metrics.atEnd
-                isAtTop = metrics.atTop
-                fitsScreen = metrics.fits
-                scrollState.geometryChanged(isNearBottom:metrics.nearBottom)
-                // Follow genuinely appended content only when the prior viewport was
-                // already at its bottom. Shrinking/replacing a provisional turn
-                // must not issue another scroll command and amplify the handoff,
-                // unless it leaves the viewport beyond the end.
-                if metrics.height > old.height && old.nearBottom && scrollState.shouldFollowContent && preservedAnchor == nil { scrollToBottom(proxy) }
-                leaveEmptySpace(proxy, mayRestBeyondEnd: metrics.height < old.height || metrics.viewport > old.viewport)
-            }
-            .onScrollPhaseChange { _, phase in
-                let interacting = phase == .tracking || phase == .interacting || phase == .decelerating
-                if interacting { preservedAnchor = nil; anchorReplacementID = nil }
-                scrollState.interactionChanged(interacting)
-            }
-            .onChange(of:snapshot?.conversationId) { old, new in
-                guard old != new, pendingOperation?.isSend != true else { return }
-                scrollState = .init(); preservedAnchor = nil
-            }
+            .ignoresSafeArea(edges: .vertical)
+        }
+            // Read before the composer, as it is seen.
+            .accessibilitySortPriority(1)
             .onChange(of:pendingOperation?.id) { _, _ in
-                if pendingOperation?.isSend == true { scrollState.sentNewMessage(); scrollToBottom(proxy) }
-                else if let operation = pendingOperation { captureReplacementAnchor(operation) }
+                if pendingOperation?.isSend == true { latestRequest.show(gliding: false) }
             }
             // Surface overlays: visibility and actions remain owned here.
             .overlay(alignment: .top) {
@@ -204,10 +152,9 @@ struct NativeLiveMessageSurface: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                if scrollState.shouldShowReturnToBottom {
+                if !isLatestVisible {
                     Button {
-                        scrollState.returnToBottom()
-                        withAnimation(.snappy) { scrollToEnd(proxy) }
+                        latestRequest.show(gliding: true)
                     } label: {
                         NativeLiveReturnToBottomGlyph()
                     }
@@ -225,50 +172,68 @@ struct NativeLiveMessageSurface: View {
                     )
                 }
             }
+    }
+
+    /// A conversation being written for the first time has no snapshot yet.
+    private var conversationID: String? { snapshot?.conversationId ?? historySnapshot?.conversationId }
+
+    private static func transcriptRows(_ source: TranscriptSource) -> [TranscriptRow] {
+        let older = source.hasOlder
+            ? [TranscriptRow.older(isLoading: source.isLoadingOlder, isLocked: source.isTurnInFlight)] : []
+        var result = source.rows.contains(where: \.isHistoryDivider) ? [] : older
+        for row in source.rows {
+            result.append(.message(
+                row,
+                isCurrentHead: row.assistant?.canonicalMessageID == source.currentHeadMessageID,
+                isCopied: source.copiedMessageID == row.id,
+                // Only an editable message offers what a running turn forbids.
+                isLocked: row.userBacking != nil && source.isTurnInFlight
+            ))
+            if row.isHistoryDivider { result += older }
         }
+        return result
     }
 
     @ViewBuilder
-    private func loadOlderButton(
-        _ snapshot: NativeLiveCurrentPathSnapshot?
-    ) -> some View {
-        if snapshot?.olderCursor != nil {
-            Button {
-                guard !isLoadingOlderMessages,
-                      !isTurnInFlight else {
-                    return
-                }
-
-                captureAnchor()
-                isLoadingOlderMessages = true
-                Task {
-                    await onLoadOlder()
-                    await MainActor.run {
-                        isLoadingOlderMessages = false
-                    }
-                }
-            } label: {
-                NativeLivePaginationLabel(isLoadingOlderMessages: isLoadingOlderMessages)
-            }
-            .buttonStyle(.plain)
-            .disabled(
-                isLoadingOlderMessages
-                    || isTurnInFlight
+    private func transcriptRow(_ row: TranscriptRow) -> some View {
+        switch row {
+        case let .message(message, isCurrentHead, isCopied, isLocked):
+            NativeLiveMessageRow(
+                row: message,
+                isCurrentHead: isCurrentHead,
+                isTurnInFlight: isLocked,
+                isCopied: isCopied,
+                onCopyMessage: { copyMessage($0, messageID: message.id) },
+                onEditMessage: onEditMessage,
+                onResolveInteraction: onResolveRuntimeInteraction
             )
-            .id("native-live-load-older")
+        case .older:
+            loadOlderButton
         }
     }
 
-    private func captureReplacementAnchor(_ operation: NativeLivePendingOperation) {
-        guard scrollState.beginReplacement(operation.id) else { return }
-        captureAnchor()
-        anchorReplacementID = appModel.nativeLivePresentationAssembler.pendingIDs(operation,snapshot:snapshot,identities:appModel.nativeLiveTurnIdentities).assistant
-    }
+    private var loadOlderButton: some View {
+        Button {
+            guard !isLoadingOlderMessages,
+                  !isTurnInFlight else {
+                return
+            }
 
-    private func captureAnchor() {
-        guard !scrollState.followLatest,
-              let first = rowFrames.filter({ $0.value.maxY > 0 }).min(by:{ $0.value.minY < $1.value.minY }) else { return }
-        preservedAnchor = .init(stableID:first.key,relativeOffset:first.value.minY)
+            isLoadingOlderMessages = true
+            Task {
+                await onLoadOlder()
+                await MainActor.run {
+                    isLoadingOlderMessages = false
+                }
+            }
+        } label: {
+            NativeLivePaginationLabel(isLoadingOlderMessages: isLoadingOlderMessages)
+        }
+        .buttonStyle(.plain)
+        .disabled(
+            isLoadingOlderMessages
+                || isTurnInFlight
+        )
     }
 
     private func copyMessage(
@@ -304,118 +269,35 @@ struct NativeLiveMessageSurface: View {
             }
         }
     }
+}
 
-    private func scrollToBottom(_ proxy: ScrollViewProxy) {
-        Task { @MainActor in
-            await Task.yield()
-            guard scrollState.shouldFollowContent else { return }
-            scrollToEnd(proxy)
+private enum TranscriptRow: Identifiable, Equatable {
+    case message(NativeLiveConversationRowPresentation, isCurrentHead: Bool, isCopied: Bool, isLocked: Bool)
+    case older(isLoading: Bool, isLocked: Bool)
+
+    static let loaderID = "native-live-load-older"
+
+    var id: String {
+        switch self {
+        case let .message(row, _, _, _): row.id
+        case .older: Self.loaderID
         }
-    }
-
-    /// Goes to the last row, never to the edge: rows that were not on screen yet
-    /// only have an estimated height, so the edge can lie where there is no row.
-    ///
-    /// A chat that fits the screen belongs at the top and has nothing to scroll.
-    /// Asked to all the same, the system adds the top bar's height once more and
-    /// leaves that much empty above the first message.
-    private func scrollToEnd(_ proxy: ScrollViewProxy) {
-        if fitsScreen {
-            if !isAtTop { scrollPosition.scrollTo(edge: .top) }
-        } else {
-            proxy.scrollTo(bottomAnchorID, anchor: .bottom)
-            // Only a list positioned at its edge comes along with the keyboard.
-            if isKeyboardMoving { scrollPosition.scrollTo(edge: .bottom) }
-        }
-    }
-
-    /// Focus changes first, the keyboard follows. One that leaves before it was
-    /// fully up never reports that it was.
-    private var isKeyboardMoving: Bool {
-        keyboard != (isComposerFocused ? .shown : .hidden)
-    }
-
-    /// When many rows come or go at once, the system may itself leave the list
-    /// where it shows none, or beyond its end. Only a touch would bring it back.
-    private func leaveEmptySpace(_ proxy: ScrollViewProxy, mayRestBeyondEnd: Bool = false) {
-        guard showsNoRow || mayRestBeyondEnd, !isLeavingEmptySpace else { return }
-        isLeavingEmptySpace = true
-        Task { @MainActor in
-            defer { isLeavingEmptySpace = false }
-            for step in [0.5, 1, 2, 4, 8, 100] {
-                // A frame or two, in which the rows usually appear by themselves.
-                // A list on its way with the keyboard arrives by itself as well.
-                var viewport: Double
-                repeat {
-                    viewport = viewportHeight
-                    try? await Task.sleep(for: .milliseconds(30))
-                } while viewport != viewportHeight && !showsNoRow
-                guard !scrollState.userIsInteracting else { return }
-                // Asking again for the row it believes to be at does nothing.
-                if showsNoRow {
-                    // Move up first, as a finger would, further each time.
-                    scrollPosition.scrollTo(y: max(0, contentOffset - viewportHeight * step))
-                    try? await Task.sleep(for: .milliseconds(20))
-                    guard !scrollState.userIsInteracting else { return }
-                    scrollToEnd(proxy)
-                } else if spaceBelowEnd > 1 {
-                    scrollPosition.scrollTo(y: max(0, contentTop - spaceBelowEnd))
-                } else {
-                    return
-                }
-            }
-        }
-    }
-
-    private var showsNoRow: Bool {
-        viewportHeight > 0 && !scrollState.userIsInteracting && !appModel.nativeLiveConversationRows.isEmpty
-            && !rowFrames.values.contains { $0.maxY > 0 && $0.minY < viewportHeight }
-    }
-
-    /// How far the list rests beyond its end. Read from the last row itself:
-    /// of two height changes in one frame, the system reports only the first.
-    private var spaceBelowEnd: Double {
-        let rows = appModel.nativeLiveConversationRows
-        guard contentTop > 1, let last = rows.last.flatMap({ rowFrames[$0.id] }) else { return 0 }
-        return viewportHeight - last.maxY - rowSpacing - ChatPresentationLayout.messageVerticalInset - 1
-    }
-
-    private var rowSpacing: CGFloat {
-        chatTheme == .iMessage ? ChatPresentationLayout.iMessageTurnSpacing : ChatPresentationLayout.turnSpacing
     }
 }
 
-private struct NativeLiveScrollMetrics: Equatable {
-    let nearBottom: Bool, atEnd: Bool, atTop: Bool, fits: Bool
-    let offset: Double, top: Double, height: Double, viewport: Double
-
-    init(_ geometry: ScrollGeometry) {
-        // The container is what bar and composer leave free; the offset starts
-        // behind the bar.
-        offset = geometry.contentOffset.y
-        height = geometry.contentSize.height
-        viewport = geometry.containerSize.height
-        top = offset + geometry.contentInsets.top
-        nearBottom = geometry.visibleRect.maxY >= height - 12
-        atEnd = top + viewport >= height - 1
-        atTop = abs(top) <= 1
-        fits = height <= viewport
-    }
+private struct TranscriptSource: Equatable {
+    let rows: [NativeLiveConversationRowPresentation]
+    let currentHeadMessageID: String?
+    let copiedMessageID: String?
+    let hasOlder: Bool
+    let isLoadingOlder: Bool
+    let isTurnInFlight: Bool
 }
 
-/// Where the system's keyboard is, as it announces it.
-private enum NativeLiveKeyboardPhase {
-    case hidden, rising, shown, leaving
-
-    static let changes: AnyPublisher<Self, Never> = {
-        let phases: [(Notification.Name, Self)] = [
-            (UIResponder.keyboardWillShowNotification, .rising),
-            (UIResponder.keyboardDidShowNotification, .shown),
-            (UIResponder.keyboardWillHideNotification, .leaving),
-            (UIResponder.keyboardDidHideNotification, .hidden)
-        ]
-        return Publishers.MergeMany(phases.map { name, phase in
-            NotificationCenter.default.publisher(for: name).map { _ in phase }
-        }).eraseToAnyPublisher()
-    }()
+/// What a row's look depends on besides the row.
+private struct RowSurroundings: Equatable {
+    let chatTheme: ChatTheme
+    let isWallpaperVisible: Bool
+    let colorScheme: ColorScheme
+    let scenePhase: ScenePhase
 }

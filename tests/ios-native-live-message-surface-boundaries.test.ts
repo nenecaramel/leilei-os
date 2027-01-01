@@ -277,9 +277,6 @@ test("message rows and canonical block rendering are extracted while root compos
   const divider = readExisting(
     "ios/LeileiOS/LeileiOS/Chat/MessageSurface/NativeLiveHistoryDivider.swift",
   );
-  const list = readExisting(
-    "ios/LeileiOS/LeileiOS/Chat/MessageSurface/NativeLiveMessageList.swift",
-  );
 
   assert.match(rows, /struct NativeLiveMessageRow: View/);
   assert.match(rows, /NativeLiveHistoryForkDivider\(\)/);
@@ -318,58 +315,26 @@ test("message rows and canonical block rendering are extracted while root compos
   assert.match(blocks, /struct NativeLiveVisualNodeView: View/);
   assert.match(blocks, /NativeLiveMessageRendererRegistry\.renderer\(for: node\)/);
 
-  assert.match(list, /LazyVStack/);
-  assert.match(list, /NativeLiveMessageRow\(row:row/);
-  assert.match(list, /if row\.isHistoryDivider \{/);
-  assert.match(list, /\.id\(bottomAnchorID\)/);
-
   assert.match(root, /struct NativeLiveMessageSurface: View/);
-  assert.match(root, /nativeLiveMessageList\(/);
+  assert.match(root, /ChatTranscript\(/);
+  assert.match(root, /NativeLiveMessageRow\(/);
+  assert.match(root, /if row\.isHistoryDivider \{ result \+= older \}/);
   assert.match(root, /await onLoadOlder\(\)/);
-  assert.match(root, /\.refreshable \{[\s\S]*await onRefresh\(\)/);
+  assert.match(root, /onRefresh: \{[\s\S]*await onRefresh\(\)/);
   assert.doesNotMatch(root, /struct NativeLiveMessageRow: View/);
   assert.doesNotMatch(root, /struct NativeLiveAssistantTurnRow: View/);
   assert.doesNotMatch(root, /struct NativeLiveUserMessagePresentationView: View/);
 });
 
-test("scroll-to-latest visibility only commits geometry changes during real user scrolling", () => {
+// Where the transcript rests is exercised by ios-chat-transcript-geometry and,
+// on a simulator, by ios-chat-turn-position. Wiring only.
+test("the button to the latest message shows what the transcript reports", () => {
   const root = fs.readFileSync(rootPath, "utf8");
-  const state = readExisting(
-    "ios/LeileiOS/LeileiOS/Chat/MessageSurface/NativeLiveConversationScrollState.swift",
-  );
-
-  assert.match(
-    root,
-    /@State private var scrollState = NativeLiveConversationScrollState\(\)/,
-  );
-  assert.match(root, /\.onScrollGeometryChange\(for:NativeLiveScrollMetrics\.self\)/);
-  assert.match(root, /scrollState\.geometryChanged\(isNearBottom:metrics\.nearBottom\)/);
-  assert.match(root, /\.onScrollPhaseChange/);
-  assert.match(
-    root,
-    /phase == \.tracking \|\| phase == \.interacting \|\| phase == \.decelerating/,
-  );
-  assert.match(root, /scrollState\.interactionChanged\(interacting\)/);
-  assert.match(root, /if scrollState\.shouldShowReturnToBottom \{/);
-  assert.match(root, /scrollState\.returnToBottom\(\)/);
+  assert.match(root, /onLatestVisible: \{ isLatestVisible = \$0 \}/);
+  assert.match(root, /if !isLatestVisible \{/);
   assert.match(root, /accessibilityLabel\("Scroll to latest"\)/);
-  assert.doesNotMatch(root, /\.onScrollVisibilityChange\(/);
-
-  assert.match(state, /private\(set\) var isNearBottom = true/);
-  assert.match(state, /private\(set\) var followLatest = true/);
-  assert.match(state, /private\(set\) var userIsInteracting = false/);
-  assert.match(
-    state,
-    /mutating func geometryChanged\(isNearBottom: Bool\)[\s\S]*if userIsInteracting \{ followLatest = isNearBottom \}/,
-  );
-  assert.match(
-    state,
-    /var shouldFollowContent: Bool \{ followLatest && !userIsInteracting \}/,
-  );
-  assert.match(
-    state,
-    /var shouldShowReturnToBottom: Bool \{ !isNearBottom \}/,
-  );
+  assert.match(root, /if pendingOperation\?\.isSend == true \{ latestRequest\.show\(gliding: false\) \}/);
+  assert.doesNotMatch(root, /scrollPosition|ScrollViewReader|onScrollGeometryChange|defaultScrollAnchor/, "one owner of the position");
 });
 
 test("assistant attachment renderer applies sticker layout to meme attachments", () => {
