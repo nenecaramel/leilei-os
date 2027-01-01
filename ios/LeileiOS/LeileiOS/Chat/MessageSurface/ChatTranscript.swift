@@ -164,9 +164,11 @@ final class ChatTranscriptView<Row: Identifiable & Equatable, Surroundings: Equa
         let insets = UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0)
         if pageInsets != insets {
             // Changed by the difference: a refresh in progress adds its own.
-            contentInset.top += insets.top - pageInsets.top
-            contentInset.bottom += insets.bottom - pageInsets.bottom
-            verticalScrollIndicatorInsets = insets
+            UIView.performWithoutAnimation {
+                contentInset.top += insets.top - pageInsets.top
+                contentInset.bottom += insets.bottom - pageInsets.bottom
+                verticalScrollIndicatorInsets = insets
+            }
             pageInsets = insets
             setNeedsLayout()
         }
@@ -238,13 +240,20 @@ final class ChatTranscriptView<Row: Identifiable & Equatable, Surroundings: Equa
 
     private func move(to position: CGFloat) {
         let y = position - adjustedContentInset.top
-        if abs(contentOffset.y - y) > 0.1 { contentOffset.y = y }
+        if abs(contentOffset.y - y) > 0.1 { UIView.performWithoutAnimation { contentOffset.y = y } }
         ownOffset = contentOffset.y
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0 else { return }
+        // The system may be inside an animation of its own, such as the
+        // keyboard's. Every pass is exact for its frame: animated as well, a
+        // new row would fly in from the top of the conversation.
+        UIView.performWithoutAnimation { layOutRows() }
+    }
+
+    private func layOutRows() {
         if measuredWidth != bounds.width {
             measuredWidth = bounds.width
             geometry.forgetHeights()
@@ -314,7 +323,10 @@ final class ChatTranscriptView<Row: Identifiable & Equatable, Surroundings: Equa
                 continue
             }
             let frame = CGRect(x: 0, y: geometry.top(of: index), width: measuredWidth, height: geometry.height(of: index))
-            if host.frame != frame { host.frame = frame }
+            if host.frame != frame {
+                host.frame = frame
+                host.layoutIfNeeded()
+            }
             // Later rows over earlier ones, as in a stack: glass shows what is
             // under it. All below what the system adds, the blur under the bar.
             host.layer.zPosition = CGFloat(index - rows.count)
