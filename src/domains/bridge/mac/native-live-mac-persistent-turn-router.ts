@@ -52,6 +52,14 @@ type TurnInput = {
   onSafeUnstartedWakeFailure?: () => void;
   controlPump?: (controller: NativeLiveMacActiveTurnController, context: { signal: AbortSignal }) => Promise<void>;
 } & NativeLiveMacPersistentTurnOutput;
+/** The request may have reached the server: neither a grant nor a refusal. */
+function isUncertainRelayOutcome(error: unknown): boolean {
+  const failure = error as { name?: string; relayCode?: string; httpStatus?: number } | null;
+  const lostSuccessBody = failure?.relayCode === "RELAY_RESPONSE_BODY_UNAVAILABLE"
+    && typeof failure.httpStatus === "number" && failure.httpStatus >= 200 && failure.httpStatus < 300;
+  return isTransientRelayWaitError(error) || failure?.name === "TimeoutError" || lostSuccessBody;
+}
+
 type Slot = TurnInput & {
   inputId: string;
   phase: "executing" | "acknowledging";
@@ -61,6 +69,7 @@ type Slot = TurnInput & {
   resultReady: boolean;
   nativeStarted?: boolean;
   startedBinding?: Promise<void>;
+  retryStartedBinding?: () => Promise<void>;
   effectiveCommand?: NativeLiveRuntimeCommand;
   finished: Promise<void>;
   finish(): void;
@@ -171,10 +180,7 @@ export class NativeLiveMacPersistentTurnRouter {
           renew: async () => {
             try { return await this.input.relay.renewExecutionLease!({ listenerInstanceId: this.input.listenerInstanceId, command: slot.effectiveCommand ?? command }); }
             catch (error) {
-              const failure = error as { name?: string; relayCode?: string; httpStatus?: number } | null;
-              const lostSuccessBody = failure?.relayCode === "RELAY_RESPONSE_BODY_UNAVAILABLE"
-                && typeof failure.httpStatus === "number" && failure.httpStatus >= 200 && failure.httpStatus < 300;
-              if (isTransientRelayWaitError(error) || failure?.name === "TimeoutError" || lostSuccessBody) throw error;
+              if (isUncertainRelayOutcome(error)) throw error;
               // Authentication, protocol and other non-transport failures do
               // not receive the retry window of an uncertain network response.
               return false;
@@ -204,7 +210,7 @@ export class NativeLiveMacPersistentTurnRouter {
         // Capture only preceding acknowledgements, not this foreground's
         // future finalization (which would deadlock waiting on this binding).
         const precedingAcknowledgements = this.acknowledgement;
-        slot.startedBinding = precedingAcknowledgements.then(() => {
+        const bindStarted = () => precedingAcknowledgements.then(() => {
           this.assertSlot(slot);
           if (this.suspended) throw new Error("Native binding was fenced during background recovery.");
           return bindInput({ listenerInstanceId: this.input.listenerInstanceId,
@@ -222,7 +228,11 @@ export class NativeLiveMacPersistentTurnRouter {
             command: slot.effectiveCommand, relay: this.input.relay,
           });
         });
+        slot.startedBinding = bindStarted();
         slot.startedBinding.catch(() => {}); // The terminal path awaits the exact result.
+        // The server returns an existing started binding unchanged, so a lost
+        // response can be asked again instead of discarding a finished reply.
+        slot.retryStartedBinding = bindStarted;
       };
       if (bindInput) {
         const events = this.binding!.session.events;
@@ -264,7 +274,7 @@ export class NativeLiveMacPersistentTurnRouter {
       if (result.inputId !== slot.inputId || result.providerSessionId !== this.binding!.session.sessionId) throw new Error("Persistent result changed input/session identity.");
       if (bindInput) {
         if (!slot.nativeStarted || !slot.startedBinding) throw new Error("Native foreground input started receipt is missing.");
-        await slot.startedBinding;
+        await this.settleStartedBinding(slot);
       }
       slot.phase = "acknowledging"; // Revoke execution before awaiting the sink.
       slot.lease?.stop();
@@ -427,6 +437,19 @@ export class NativeLiveMacPersistentTurnRouter {
   private assertLive(): void {
     if (this.retired || (this.binding && this.input.registry.get(this.binding.conversationId, this.binding.generationId) !== this.binding)) throw new Error("Persistent router generation is retired or closed.");
   }
+  /** Await the started binding, asking once more when its outcome is unknown.
+   * A refusal is final. Concurrent callers share the one retry. */
+  private async settleStartedBinding(slot: Slot): Promise<void> {
+    try { await slot.startedBinding; }
+    catch (error) {
+      const retry = slot.retryStartedBinding;
+      if (retry && isUncertainRelayOutcome(error)) {
+        slot.retryStartedBinding = undefined;
+        slot.startedBinding = retry();
+      }
+      await slot.startedBinding;
+    }
+  }
   private assertSlot(slot: Slot, phase: Slot["phase"] = "executing"): void {
     this.assertLive();
     if (this.active !== slot || slot.phase !== phase) throw new Error("Persistent reservation is no longer active.");
@@ -465,7 +488,7 @@ export class NativeLiveMacPersistentTurnRouter {
       && this.input.relay.bindInput
       && (context.phase !== "input" || slot.nativeStarted)) {
       if (!slot.nativeStarted || !slot.startedBinding) return false;
-      try { await slot.startedBinding; } catch { return false; }
+      try { await this.settleStartedBinding(slot); } catch { return false; }
     }
     try {
       this.assertSlot(slot);
@@ -607,7 +630,7 @@ export class NativeLiveMacPersistentTurnRouter {
         const startedBeforeReceipt = foreground?.command.operation === "send" && foreground.nativeStarted === true;
         if (startedBeforeReceipt) {
           if (!foreground.startedBinding) throw new Error("Native foreground start binding was not recorded.");
-          await foreground.startedBinding;
+          await this.settleStartedBinding(foreground);
           this.assertLive();
         }
         if (foreground?.resultReady) { await foreground.finished; this.assertLive(); }
