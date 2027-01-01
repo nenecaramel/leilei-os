@@ -174,6 +174,11 @@ denial, initial failure and expiry still revoke immediately; foreground turn
 lease behavior is unchanged. Revocation covers the current registry inventory,
 including sessions opened while renewal was pending, with generation guards.
 
+A turn that reopens an existing session starts its execution lease before the
+native process and renews it throughout startup, so a slow start cannot use up the
+60-second reservation. A denial before startup launches nothing; a denial during
+startup closes the starting process without submitting input.
+
 ### Advisory post-turn task membership
 
 The Mac observes SDK task membership after foreground completion and sends bounded

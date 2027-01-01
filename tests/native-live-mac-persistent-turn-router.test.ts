@@ -39,6 +39,7 @@ async function fixture(t: test.TestContext, idleAdmission?: () => Promise<boolea
   const restored = [{ type: "user", uuid: id(500), parentUuid: null, sessionId: sid }, { type: "assistant", uuid: id(102), parentUuid: id(500), sessionId: sid }];
   let transcript: Array<Record<string, unknown>> | null = null;
   let writeTranscript = true;
+  let startupGate: Promise<void> | null = null;
   let readGate: (() => Promise<void>) | null = null;
   const resumes: unknown[] = [], submitted: string[] = [], live: unknown[] = [];
   let sdk!: { canUseTool: (name: string, input: unknown, context: unknown) => Promise<unknown>;
@@ -65,7 +66,8 @@ async function fixture(t: test.TestContext, idleAdmission?: () => Promise<boolea
       launches++; sdk = options; resumes.push((options as { resume?: string }).resume ?? null); if ((options as { resume?: string }).resume) nextCheckpoint = 103;
       transcript = (options as { resume?: string }).resume ? restored.map(entry => ({ ...entry, sessionId: activeSid })) : [];
       void (async () => { for await (const item of prompt) { submitted.push(item.uuid); inputs.push(item); } })();
-      output.push({ type: "system", subtype: "init", session_id: activeSid });
+      const confirmStartup = () => output.push({ type: "system", subtype: "init", session_id: activeSid });
+      if (startupGate) void startupGate.then(confirmStartup); else confirmStartup();
       return { [Symbol.asyncIterator]: () => output, close() { closes++; output.end(); inputs.end(); }, async interrupt() { return { still_queued: [] }; },
         async setModel(model: string) { live.push(["model", model]); }, async applyFlagSettings(settings: unknown) { live.push(["flags", settings]); } };
     } });
@@ -86,7 +88,7 @@ async function fixture(t: test.TestContext, idleAdmission?: () => Promise<boolea
     output.push({ type: "result", subtype: "success", session_id: activeSid, user_message_uuid: uuid });
   };
   t.after(async () => { await router.close(); await registry.closeAll(); await rm(root, { recursive: true, force: true }); });
-  return { relay, live, workingDirectory: root, get sessionOptions(){return sessionOptions;}, router, registry, run, finish, output, inputs, admissions, background, backgroundOwners, backgroundFrames, results, backgroundObserved, resumes, submitted, setTranscript(value: Array<Record<string, unknown>>) { transcript = value; }, setReadGate(value: () => Promise<void>) { readGate = value; }, get sdk() { return sdk; }, get launches() { return launches; }, holdTranscript() { writeTranscript = false; }, get closes() { return closes; }, setAdmission(sink: (command: NativeLiveRuntimeCommand) => Promise<boolean>) { admissionSink = sink; }, setBackground(sink: () => Promise<NativeLiveMacPersistentAcknowledgement>) { backgroundSink = sink; }, deny() { allow = false; } };
+  return { relay, live, workingDirectory: root, get sessionOptions(){return sessionOptions;}, router, registry, run, finish, output, inputs, admissions, background, backgroundOwners, backgroundFrames, results, backgroundObserved, resumes, submitted, setTranscript(value: Array<Record<string, unknown>>) { transcript = value; }, setReadGate(value: () => Promise<void>) { readGate = value; }, holdStartup(value: Promise<void>) { startupGate = value; }, get sdk() { return sdk; }, get launches() { return launches; }, holdTranscript() { writeTranscript = false; }, get closes() { return closes; }, setAdmission(sink: (command: NativeLiveRuntimeCommand) => Promise<boolean>) { admissionSink = sink; }, setBackground(sink: () => Promise<NativeLiveMacPersistentAcknowledgement>) { backgroundSink = sink; }, deny() { allow = false; } };
 }
 
 test("failed post-F background publication synchronously fences the next foreground send", async t => {
@@ -447,6 +449,73 @@ for (const operation of ["edit", "retry"] as const) for (const writer of ["sdk-t
   assert.equal((f.sdk as { resumeSessionAt?: string }).resumeSessionAt, id(102));
   assert.equal((f.sdk as { forkSession?: boolean }).forkSession, undefined);
 });
+
+// Reopening after an edit or retry starts a new native process. On a busy Mac
+// that takes longer than an ordinary resume is given, so those two wait longer.
+for (const operation of ["edit", "retry", "send"] as const) for (const late of [false, true])
+  test(`a slow start ${operation === "send" ? "fails a send after 8 seconds" : `is waited for after ${operation === "edit" ? "an edit" : "a retry"}, up to 30 seconds`}${late ? " (never confirmed)" : ""}`, async t => {
+    const f = await fixture(t);
+    f.setTranscript([{ type: "user", uuid: id(500), parentUuid: null, sessionId: sid }, { type: "assistant", uuid: id(102), parentUuid: id(500), sessionId: sid },
+      ...(operation === "send" ? [] : [{ type: "user", uuid: id(600), parentUuid: id(102), sessionId: sid, entrypoint: "sdk-ts" }, { type: "assistant", uuid: id(601), parentUuid: id(600), sessionId: sid, entrypoint: "sdk-ts" }])]);
+    const confirmed = deferred<void>(); f.holdStartup(confirmed.promise);
+    const turns = async () => { for (let i = 0; i < 50; i++) await new Promise(resolve => setImmediate(resolve)); };
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const limit = operation === "send" ? 8_000 : 30_000;
+    let failure: Error | null = null;
+    const running = f.run({ ...command(3), operation, runtime_mode: "resume" as const, ...(operation === "retry" ? { canonical_user_message_id: id(600) } : {}) })
+      .catch(error => { failure = error as Error; });
+    while (f.launches === 0) await turns();
+    await turns();
+    t.mock.timers.tick(limit - 1); await turns();
+    assert.equal(failure, null, "still waiting for the native process"); assert.equal(f.closes, 0);
+    if (late) {
+      t.mock.timers.tick(1); await running;
+      assert.match(String(failure), /startup identity deadline expired/);
+      assert.equal(f.closes, 1); assert.deepEqual(f.submitted, [], "nothing was sent");
+      return;
+    }
+    confirmed.resolve();
+    const input = (await f.inputs.next()).value!;
+    f.finish(input.uuid); await running;
+    assert.equal(failure, null); assert.equal(f.launches, 1); assert.deepEqual(f.results, [id(3)]);
+  });
+
+// The server's reservation lasts 60s. A slow start must not use it up.
+for (const outcome of ["renewed", "denied before start", "denied during start"] as const)
+  test(`an edit keeps its reservation while the session reopens: ${outcome}`, async t => {
+    const closes: any[] = [];
+    const f = await fixture(t, undefined, undefined, { onSessionClose: value => closes.push(value) });
+    f.setTranscript([{ type: "user", uuid: id(500), parentUuid: null, sessionId: sid }, { type: "assistant", uuid: id(102), parentUuid: id(500), sessionId: sid },
+      { type: "user", uuid: id(600), parentUuid: id(102), sessionId: sid, entrypoint: "sdk-ts" }, { type: "assistant", uuid: id(601), parentUuid: id(600), sessionId: sid, entrypoint: "sdk-ts" }]);
+    const confirmed = deferred<void>(); f.holdStartup(confirmed.promise);
+    let renewals = 0;
+    f.relay.renewExecutionLease = async () => { renewals++; return outcome === "renewed" || (outcome === "denied during start" && renewals === 1); };
+    const turns = async () => { for (let i = 0; i < 50; i++) await new Promise(resolve => setImmediate(resolve)); };
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    let failure: Error | null = null;
+    const running = f.run({ ...command(3), operation: "edit", runtime_mode: "resume" }).catch(error => { failure = error as Error; });
+    if (outcome === "denied before start") {
+      await running;
+      assert.match(String(failure), /lease was not renewed/); assert.equal(f.launches, 0, "no process for a turn that is no longer ours");
+      return;
+    }
+    while (f.launches === 0) await turns();
+    await turns();
+    assert.equal(renewals, 1, "renewed before the process starts");
+    t.mock.timers.tick(20_000); await turns();
+    assert.equal(renewals, 2, "renewed again while it is still starting");
+    if (outcome === "denied during start") {
+      await running;
+      assert.ok(failure); assert.equal(f.closes, 1); assert.deepEqual(f.submitted, [], "nothing was sent"); assert.equal(f.registry.size, 0);
+      assert.deepEqual(closes.map(x => x.reasonCode), ["EXECUTION_LEASE_REVOKED", "EXECUTION_LEASE_REVOKED"]);
+      t.mock.timers.tick(60_000); await turns(); assert.equal(renewals, 2, "a denied reservation is not asked for again");
+      return;
+    }
+    confirmed.resolve();
+    f.finish((await f.inputs.next()).value!.uuid); await running;
+    assert.equal(failure, null); assert.deepEqual(f.results, [id(3)]);
+    t.mock.timers.tick(60_000); await turns(); assert.equal(renewals, 2, "one renewal loop, stopped with the turn");
+  });
 
 test("initial wake restores the original checkpoint and a later human turn reuses that writer", async t => {
   const f = await fixture(t), wake = f.run(command(3, true));
