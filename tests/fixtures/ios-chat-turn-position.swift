@@ -59,6 +59,36 @@ import UIKit
             blocks: [.init(id: id + "-text", ordinal: 0, kind: "text", rawType: "text", text: "Message \(index)", payload: nil, createdAt: "2026-10-05T00:00:00Z")])
         return .init(id: id, user: NativeLiveMessagePresentationProjector.project(.canonical(message)), userBacking: message, assistant: nil)
     }
+    static func row(_ index: Int, lines: Int) -> NativeLiveConversationRowPresentation {
+        let id = "m\(index)"
+        let message = NativeLiveCurrentPathMessage(id: id, conversationId: "c", parentMessageId: nil, role: "user", status: "completed",
+            createdAt: "2026-10-05T00:00:00Z", completedAt: nil,
+            blocks: [.init(id: id + "-text", ordinal: 0, kind: "text", rawType: "text", text: Array(repeating: "Message \(index)", count: lines).joined(separator: "\n\n"), payload: nil, createdAt: "2026-10-05T00:00:00Z")])
+        return .init(id: id, user: NativeLiveMessagePresentationProjector.project(.canonical(message)), userBacking: message, assistant: nil)
+    }
+    /// Which part of the free area above the composer shows something: the
+    /// first painted line, as its distance from the top, or nil for none.
+    /// Scroll offsets cannot tell, they look right while no row is painted.
+    static func firstPaintedLine(_ list: UIScrollView) -> Double? {
+        guard let window = list.window else { return nil }
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let image = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+        }
+        guard let picture = image.cgImage else { return nil }
+        let width = picture.width, height = picture.height
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0)!
+            .draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let area = list.convert(list.bounds, to: window)
+        let top = Int(area.minY + list.adjustedContentInset.top), bottom = Int(area.maxY - list.adjustedContentInset.bottom)
+        // The right edge holds the scroll bar.
+        return (top..<bottom).first { y in
+            let line = pixels[(y * width)..<(y * width + width - 12)]
+            return Int(line.max()!) - Int(line.min()!) > 25
+        }.map { Double($0 - top) }
+    }
     static func send() -> NativeLivePendingOperation {
         .init(kind: .send(text: "Next"), baselineSyncToken: "s", presentationAttachments: [])
     }
@@ -121,7 +151,6 @@ import UIKit
         reading.start(); inputs.pending = nil; await pause(0.6); reading.stop()
         expect(reading.offsets.allSatisfy { abs($0 - place) < 0.5 }, "\(theme): a place further up is kept when the turn ends")
         window.isHidden = true
-        await short(scene, theme)
     }
 
     /// A conversation shorter than the screen stays at the top.
@@ -139,6 +168,55 @@ import UIKit
         expect(abs(list.contentOffset.y - top) < 0.5, "\(theme): a short conversation stays at the top")
         window.isHidden = true
     }
+
+    /// The first turn of an empty conversation grows from the top down.
+    static func first(_ scene: UIWindowScene, _ theme: ChatTheme) async {
+        let inputs = TurnInputs(), model = AppModel()
+        inputs.pending = send()
+        model.nativeLiveConversationRows = [row(0)]
+        let host = UIHostingController(rootView: TurnHost(inputs: inputs, theme: theme).environmentObject(model))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host; window.makeKeyAndVisible()
+        await pause(0.5)
+        guard let list = TurnRecorder.list(in: host.view) else { return expect(false, "\(theme): first turn exists") }
+        let start = firstPaintedLine(list)
+        for lines in [1, 2, 4, 6, 7] {
+            model.nativeLiveConversationRows = [row(0), row(1, lines: lines)]
+            await pause(0.3)
+            let now = firstPaintedLine(list)
+            expect(start != nil && now != nil && abs(now! - start!) < 2,
+                "\(theme): the first message stays at the top at \(lines) lines: \(start ?? -1) -> \(now ?? -1)")
+        }
+        inputs.pending = nil
+        window.isHidden = true
+    }
+
+    /// Many rows coming or going at once never leave the screen empty.
+    static func jumps(_ scene: UIWindowScene, _ theme: ChatTheme) async {
+        let inputs = TurnInputs(), model = AppModel()
+        let all = (0..<60).map { row($0, lines: [1, 1, 9, 2, 1, 24, 3][$0 % 7]) }
+        model.nativeLiveConversationRows = all
+        let host = UIHostingController(rootView: TurnHost(inputs: inputs, theme: theme).environmentObject(model))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host; window.makeKeyAndVisible()
+        await pause(0.8)
+        guard let list = TurnRecorder.list(in: host.view) else { return expect(false, "\(theme): long list exists") }
+        var empty: [String] = [], beyond: [String] = []
+        for round in 0..<12 {
+            // Ends on a different row each time, and comes back with the rest.
+            let end = 60 - round % 5
+            for (name, rows) in [("fewer", Array(all[(end - 8)..<end])), ("all", Array(all[0..<end]))] {
+                model.nativeLiveConversationRows = rows
+                await pause(0.45)
+                if firstPaintedLine(list) == nil { empty.append("\(round) \(name)") }
+                let past = list.contentOffset.y - max(-list.adjustedContentInset.top, list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
+                if past > 2 { beyond.append("\(round) \(name): \(Int(past))") }
+            }
+        }
+        expect(empty.isEmpty, "\(theme): messages always show after many come or go; empty: \(empty)")
+        expect(beyond.isEmpty, "\(theme): the list never rests beyond its end; beyond: \(beyond)")
+        window.isHidden = true
+    }
 }
 
 final class TurnSceneDelegate: NSObject, UIWindowSceneDelegate {
@@ -146,7 +224,12 @@ final class TurnSceneDelegate: NSObject, UIWindowSceneDelegate {
         guard let scene = scene as? UIWindowScene else { return }
         Task { @MainActor in
             await TurnChecks.pause(0.5)
-            for theme in [ChatTheme.original, .iMessage] { await TurnChecks.run(scene, theme) }
+            for theme in [ChatTheme.original, .iMessage] {
+                await TurnChecks.run(scene, theme)
+                await TurnChecks.short(scene, theme)
+                await TurnChecks.first(scene, theme)
+                await TurnChecks.jumps(scene, theme)
+            }
             print(TurnChecks.failures.isEmpty ? "Chat turn position PASS" : "Chat turn position FAIL")
             fflush(stdout); exit(TurnChecks.failures.isEmpty ? 0 : 1)
         }

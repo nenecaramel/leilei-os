@@ -31,12 +31,17 @@ struct NativeLiveMessageSurface: View {
     @State private var anchorReplacementID: String?
     @State private var preservedAnchor: NativeLiveConversationScrollState.Anchor?
     @State private var contentOffset: Double = 0
+    @State private var contentTop: Double = 0
+    @State private var viewportHeight: Double = 0
+    @State private var isLeavingEmptySpace = false
     @State private var copiedMessageID: String?
     @State private var copyFeedbackText: String?
     @State private var copyFeedbackToken = UUID()
     @State private var isLoadingOlderMessages = false
     @State private var isKeyboardShown = false
     @State private var isAtEnd = false
+    @State private var isAtTop = true
+    @State private var fitsScreen = false
 
     var body: some View {
         Group {
@@ -102,129 +107,137 @@ struct NativeLiveMessageSurface: View {
         _ snapshot: NativeLiveCurrentPathSnapshot?
     ) -> some View {
         let rows = appModel.nativeLiveConversationRows
-        return ScrollView {
-            nativeLiveMessageList(
-                rows: rows,
-                currentHeadMessageID: snapshot?.currentHeadMessageId,
-                isTurnInFlight: isTurnInFlight,
-                copiedMessageID: copiedMessageID,
-                bottomAnchorID: bottomAnchorID,
-                onCopyMessage: { copyMessage($0, messageID: $1) },
-                onEditMessage: onEditMessage,
-                onResolveRuntimeInteraction: onResolveRuntimeInteraction,
-                rowSpacing: chatTheme == .iMessage ? ChatPresentationLayout.iMessageTurnSpacing : ChatPresentationLayout.turnSpacing,
-                pagination: { loadOlderButton(snapshot) }
-            )
-        }
-        // Scroll observation and lifecycle: order and owner intentionally unchanged.
-        .scrollDismissesKeyboard(.interactively)
-        .scrollBounceBehavior(.always)
-        // iMessage's composer is a translucent separate safe-area inset.
-        // Do not let oversized transcript content paint underneath it.
-        // Original preserves its existing unclipped scrolling surface.
-        .scrollClipDisabled(chatTheme != .iMessage)
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .defaultScrollAnchor(.top, for: .alignment)
-        // Move the latest message together with the keyboard, both ways.
-        // Only then: streamed or replaced content must not move the
-        // viewport. Focus changes first and "did" arrives last, so the two
-        // differ exactly while the keyboard is on its way.
-        .defaultScrollAnchor(
-            isComposerFocused != isKeyboardShown && scrollState.shouldFollowContent
-                ? .bottom : nil,
-            for: .sizeChanges
-        )
-        // The anchor only holds a transcript that was positioned at its end.
-        // One already there needs no move: animating it would lag the keyboard.
-        .onChange(of: isComposerFocused) {
-            guard scrollState.shouldFollowContent, !(isAtEnd && scrollPosition.edge == .bottom) else { return }
-            withAnimation(.snappy) { scrollPosition.scrollTo(edge: .bottom) }
-        }
-        .onReceive(
-            NotificationCenter.default.publisher(
-                for: UIResponder.keyboardDidShowNotification
-            )
-        ) { _ in
-            isKeyboardShown = true
-        }
-        .onReceive(
-            NotificationCenter.default.publisher(
-                for: UIResponder.keyboardDidHideNotification
-            )
-        ) { _ in
-            isKeyboardShown = false
-        }
-        .refreshable {
-            guard !isTurnInFlight else { return }
-            await onRefresh()
-        }
-        .coordinateSpace(name:"native-live-viewport")
-        .scrollPosition($scrollPosition)
-        .onPreferenceChange(NativeLiveRowFramesKey.self) { frames in
-            if let operation = pendingOperation, !operation.isSend { captureReplacementAnchor(operation) }
-            rowFrames = frames
-            preservedAnchor = scrollState.preservedAnchor(before:preservedAnchor,survivingIDs:Set(rows.map(\.id)),replacementID:anchorReplacementID)
-            if let anchor = preservedAnchor, let frame = frames[anchor.stableID] {
-                preservedAnchor = nil; anchorReplacementID = nil
-                scrollPosition.scrollTo(y:max(0,contentOffset + frame.minY - anchor.relativeOffset))
-            }
-        }
-        .onScrollGeometryChange(for:NativeLiveScrollMetrics.self) { geometry in
-            .init(nearBottom:geometry.visibleRect.maxY >= geometry.contentSize.height-12,
-                atEnd:geometry.bounds.maxY-geometry.contentInsets.bottom >= geometry.contentSize.height-1,
-                offset:geometry.contentOffset.y,height:geometry.contentSize.height)
-        } action: { old, metrics in
-            contentOffset = metrics.offset
-            isAtEnd = metrics.atEnd
-            scrollState.geometryChanged(isNearBottom:metrics.nearBottom)
-            // Follow genuinely appended content only when the prior viewport was
-            // already at its bottom. Shrinking/replacing a provisional turn
-            // must not issue another scroll command and amplify the handoff.
-            if metrics.height > old.height && old.nearBottom && scrollState.shouldFollowContent && preservedAnchor == nil { scrollToBottom() }
-        }
-        .onScrollPhaseChange { _, phase in
-            let interacting = phase == .tracking || phase == .interacting || phase == .decelerating
-            if interacting { preservedAnchor = nil; anchorReplacementID = nil }
-            scrollState.interactionChanged(interacting)
-        }
-        .onChange(of:snapshot?.conversationId) { old, new in
-            guard old != new, pendingOperation?.isSend != true else { return }
-            scrollState = .init(); preservedAnchor = nil
-        }
-        .onChange(of:pendingOperation?.id) { _, _ in
-            if pendingOperation?.isSend == true { scrollState.sentNewMessage(); scrollToBottom() }
-            else if let operation = pendingOperation { captureReplacementAnchor(operation) }
-        }
-        // Surface overlays: visibility and actions remain owned here.
-        .overlay(alignment: .top) {
-            if let copyFeedbackText {
-                NativeLiveCopyFeedbackBanner(text: copyFeedbackText)
-                .transition(
-                    .move(edge: .top)
-                        .combined(with: .opacity)
+        return ScrollViewReader { proxy in
+            ScrollView {
+                nativeLiveMessageList(
+                    rows: rows,
+                    currentHeadMessageID: snapshot?.currentHeadMessageId,
+                    isTurnInFlight: isTurnInFlight,
+                    copiedMessageID: copiedMessageID,
+                    bottomAnchorID: bottomAnchorID,
+                    onCopyMessage: { copyMessage($0, messageID: $1) },
+                    onEditMessage: onEditMessage,
+                    onResolveRuntimeInteraction: onResolveRuntimeInteraction,
+                    rowSpacing: rowSpacing,
+                    pagination: { loadOlderButton(snapshot) }
                 )
             }
-        }
-        .overlay(alignment: .bottom) {
-            if scrollState.shouldShowReturnToBottom {
-                Button {
-                    scrollState.returnToBottom()
-                    withAnimation(.snappy) { scrollPosition.scrollTo(edge: .bottom) }
-                } label: {
-                    NativeLiveReturnToBottomGlyph()
+            // Scroll observation and lifecycle: order and owner intentionally unchanged.
+            .scrollDismissesKeyboard(.interactively)
+            .scrollBounceBehavior(.always)
+            // iMessage's composer is a translucent separate safe-area inset.
+            // Do not let oversized transcript content paint underneath it.
+            // Original preserves its existing unclipped scrolling surface.
+            .scrollClipDisabled(chatTheme != .iMessage)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.top, for: .alignment)
+            // Move the latest message together with the keyboard, both ways.
+            // Only then: streamed or replaced content must not move the
+            // viewport. Focus changes first and "did" arrives last, so the two
+            // differ exactly while the keyboard is on its way.
+            .defaultScrollAnchor(
+                isComposerFocused != isKeyboardShown && scrollState.shouldFollowContent
+                    ? .bottom : nil,
+                for: .sizeChanges
+            )
+            // The anchor only holds a transcript that was positioned at its edge.
+            // One already there needs no move: animating it would lag the keyboard.
+            .onChange(of: isComposerFocused) {
+                guard scrollState.shouldFollowContent, !fitsScreen else { return }
+                if isAtEnd { scrollPosition.scrollTo(edge: .bottom) }
+                else { withAnimation(.snappy) { scrollToEnd(proxy) } }
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UIResponder.keyboardDidShowNotification
+                )
+            ) { _ in
+                isKeyboardShown = true
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(
+                    for: UIResponder.keyboardDidHideNotification
+                )
+            ) { _ in
+                isKeyboardShown = false
+            }
+            .refreshable {
+                guard !isTurnInFlight else { return }
+                await onRefresh()
+            }
+            .coordinateSpace(name:"native-live-viewport")
+            .scrollPosition($scrollPosition)
+            .onPreferenceChange(NativeLiveRowFramesKey.self) { frames in
+                if let operation = pendingOperation, !operation.isSend { captureReplacementAnchor(operation) }
+                rowFrames = frames
+                preservedAnchor = scrollState.preservedAnchor(before:preservedAnchor,survivingIDs:Set(rows.map(\.id)),replacementID:anchorReplacementID)
+                if let anchor = preservedAnchor, let frame = frames[anchor.stableID] {
+                    preservedAnchor = nil; anchorReplacementID = nil
+                    scrollPosition.scrollTo(y:max(0,contentOffset + frame.minY - anchor.relativeOffset))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Scroll to latest")
-                // Pin inside the visible transcript above the composer.
-                // The old +22pt paint offset pushed the button into the
-                // iMessage input when the keyboard shortened the viewport.
-                // Original retains the previous visual position.
-                .padding(.bottom, chatTheme == .iMessage ? 12 : 0)
-                .offset(y: chatTheme == .iMessage ? 0 : ChatPresentationLayout.scrollActionPaintOffset)
-                .transition(
-                    .scale(scale: 0.9)
-                        .combined(with: .opacity)
-                )
+                leaveEmptySpace(proxy)
+            }
+            .onScrollGeometryChange(for:NativeLiveScrollMetrics.self) { geometry in
+                .init(geometry)
+            } action: { old, metrics in
+                contentOffset = metrics.offset
+                contentTop = metrics.top
+                viewportHeight = metrics.viewport
+                isAtEnd = metrics.atEnd
+                isAtTop = metrics.atTop
+                fitsScreen = metrics.fits
+                scrollState.geometryChanged(isNearBottom:metrics.nearBottom)
+                // Follow genuinely appended content only when the prior viewport was
+                // already at its bottom. Shrinking/replacing a provisional turn
+                // must not issue another scroll command and amplify the handoff,
+                // unless it leaves the viewport beyond the end.
+                if metrics.height > old.height && old.nearBottom && scrollState.shouldFollowContent && preservedAnchor == nil { scrollToBottom(proxy) }
+                leaveEmptySpace(proxy, shrunk: metrics.height < old.height)
+            }
+            .onScrollPhaseChange { _, phase in
+                let interacting = phase == .tracking || phase == .interacting || phase == .decelerating
+                if interacting { preservedAnchor = nil; anchorReplacementID = nil }
+                scrollState.interactionChanged(interacting)
+            }
+            .onChange(of:snapshot?.conversationId) { old, new in
+                guard old != new, pendingOperation?.isSend != true else { return }
+                scrollState = .init(); preservedAnchor = nil
+            }
+            .onChange(of:pendingOperation?.id) { _, _ in
+                if pendingOperation?.isSend == true { scrollState.sentNewMessage(); scrollToBottom(proxy) }
+                else if let operation = pendingOperation { captureReplacementAnchor(operation) }
+            }
+            // Surface overlays: visibility and actions remain owned here.
+            .overlay(alignment: .top) {
+                if let copyFeedbackText {
+                    NativeLiveCopyFeedbackBanner(text: copyFeedbackText)
+                    .transition(
+                        .move(edge: .top)
+                            .combined(with: .opacity)
+                    )
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if scrollState.shouldShowReturnToBottom {
+                    Button {
+                        scrollState.returnToBottom()
+                        withAnimation(.snappy) { scrollToEnd(proxy) }
+                    } label: {
+                        NativeLiveReturnToBottomGlyph()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Scroll to latest")
+                    // Pin inside the visible transcript above the composer.
+                    // The old +22pt paint offset pushed the button into the
+                    // iMessage input when the keyboard shortened the viewport.
+                    // Original retains the previous visual position.
+                    .padding(.bottom, chatTheme == .iMessage ? 12 : 0)
+                    .offset(y: chatTheme == .iMessage ? 0 : ChatPresentationLayout.scrollActionPaintOffset)
+                    .transition(
+                        .scale(scale: 0.9)
+                            .combined(with: .opacity)
+                    )
+                }
             }
         }
     }
@@ -306,16 +319,87 @@ struct NativeLiveMessageSurface: View {
         }
     }
 
-    /// The edge is the list's one resting place at the bottom. Scrolling to a
-    /// row near it instead stops short, and the two then trade places; only the
-    /// edge also keeps the list on a moving keyboard.
-    private func scrollToBottom() {
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
         Task { @MainActor in
             await Task.yield()
             guard scrollState.shouldFollowContent else { return }
-            scrollPosition.scrollTo(edge: .bottom)
+            scrollToEnd(proxy)
         }
+    }
+
+    /// Goes to the last row, never to the edge: rows that were not on screen yet
+    /// only have an estimated height, so the edge can lie where there is no row.
+    ///
+    /// A chat that fits the screen belongs at the top and has nothing to scroll.
+    /// Asked to all the same, the system adds the top bar's height once more and
+    /// leaves that much empty above the first message.
+    private func scrollToEnd(_ proxy: ScrollViewProxy) {
+        if fitsScreen {
+            if !isAtTop { scrollPosition.scrollTo(edge: .top) }
+        } else {
+            proxy.scrollTo(bottomAnchorID, anchor: .bottom)
+        }
+    }
+
+    /// When many rows come or go at once, the system may itself leave the list
+    /// where it shows none, or beyond its end. Only a touch would bring it back.
+    private func leaveEmptySpace(_ proxy: ScrollViewProxy, shrunk: Bool = false) {
+        guard showsNoRow || shrunk, !isLeavingEmptySpace else { return }
+        isLeavingEmptySpace = true
+        Task { @MainActor in
+            defer { isLeavingEmptySpace = false }
+            for step in [0.5, 1, 2, 4, 8, 100] {
+                // A frame or two, in which the rows usually appear by themselves.
+                try? await Task.sleep(for: .milliseconds(30))
+                guard !scrollState.userIsInteracting else { return }
+                // Asking again for the row it believes to be at does nothing.
+                if showsNoRow {
+                    // Move up first, as a finger would, further each time.
+                    scrollPosition.scrollTo(y: max(0, contentOffset - viewportHeight * step))
+                    try? await Task.sleep(for: .milliseconds(20))
+                    guard !scrollState.userIsInteracting else { return }
+                    scrollToEnd(proxy)
+                } else if spaceBelowEnd > 1 {
+                    scrollPosition.scrollTo(y: max(0, contentTop - spaceBelowEnd))
+                } else {
+                    return
+                }
+            }
+        }
+    }
+
+    private var showsNoRow: Bool {
+        viewportHeight > 0 && !scrollState.userIsInteracting && !appModel.nativeLiveConversationRows.isEmpty
+            && !rowFrames.values.contains { $0.maxY > 0 && $0.minY < viewportHeight }
+    }
+
+    /// How far the list rests beyond its end. Read from the last row itself:
+    /// of two height changes in one frame, the system reports only the first.
+    private var spaceBelowEnd: Double {
+        let rows = appModel.nativeLiveConversationRows
+        guard contentTop > 1, let last = rows.last.flatMap({ rowFrames[$0.id] }) else { return 0 }
+        return viewportHeight - last.maxY - rowSpacing - ChatPresentationLayout.messageVerticalInset - 1
+    }
+
+    private var rowSpacing: CGFloat {
+        chatTheme == .iMessage ? ChatPresentationLayout.iMessageTurnSpacing : ChatPresentationLayout.turnSpacing
     }
 }
 
-private struct NativeLiveScrollMetrics: Equatable { let nearBottom: Bool; let atEnd: Bool; let offset: Double; let height: Double }
+private struct NativeLiveScrollMetrics: Equatable {
+    let nearBottom: Bool, atEnd: Bool, atTop: Bool, fits: Bool
+    let offset: Double, top: Double, height: Double, viewport: Double
+
+    init(_ geometry: ScrollGeometry) {
+        // The container is what bar and composer leave free; the offset starts
+        // behind the bar.
+        offset = geometry.contentOffset.y
+        height = geometry.contentSize.height
+        viewport = geometry.containerSize.height
+        top = offset + geometry.contentInsets.top
+        nearBottom = geometry.visibleRect.maxY >= height - 12
+        atEnd = top + viewport >= height - 1
+        atTop = abs(top) <= 1
+        fits = height <= viewport
+    }
+}

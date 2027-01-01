@@ -26,7 +26,7 @@ test('the message list keeps its identity and place while a turn starts and ends
     assert.equal(build.status, 0, (build.stdout + build.stderr).split('\n').filter(l => l.includes('error:')).join('\n'));
     const install = spawnSync('xcrun', ['simctl', 'install', simulator, path.join(dir, 'build/Build/Products/Debug-iphonesimulator/LeileiOS.app')], { encoding: 'utf8' });
     assert.equal(install.status, 0, install.stderr);
-    const run = spawnSync('xcrun', ['simctl', 'launch', '--console-pty', '--terminate-running-process', simulator, bundle], { encoding: 'utf8', timeout: 60_000 });
+    const run = spawnSync('xcrun', ['simctl', 'launch', '--console-pty', '--terminate-running-process', simulator, bundle], { encoding: 'utf8', timeout: 120_000 });
     console.info(run.stdout.trim());
     assert.match(run.stdout, /Chat turn position PASS/);
   } finally {

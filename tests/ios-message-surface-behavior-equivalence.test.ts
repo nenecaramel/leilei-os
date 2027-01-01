@@ -38,12 +38,11 @@ test('MessageSurface conserves every observer, state owner, callback body and sc
   for(const marker of ['private var syncUnavailable:','private func captureReplacementAnchor(','private func captureAnchor(','private func copyMessage(','private func showCopyFeedback(']) {
     assert.equal(block(withoutStatusScrollWrappers(current),marker),block(baseline,marker),marker);
   }
-  // Every scroll to the bottom goes to the list's edge, its one resting place
-  // there. ios-chat-turn-position.test.ts exercises it on a real list.
-  const edgeScroll = (body:string)=>body.replace('proxy.scrollTo(bottomAnchorID,anchor:.bottom)','scrollPosition.scrollTo(edge:.bottom)');
-  const withoutProxy = (body:string)=>body.replaceAll('scrollToBottom(proxy)','scrollToBottom()');
-  assert.equal(block(current,'private func scrollToBottom('),edgeScroll(block(baseline,'private func scrollToBottom(')));
-  assert.doesNotMatch(current,/\bproxy\b|ScrollViewReader/);
+  // Every scroll to the bottom goes through one function, which finds the real
+  // last row. ios-chat-turn-position.test.ts exercises it on a real list.
+  const toEnd = (body:string)=>body.replace('proxy.scrollTo(bottomAnchorID,anchor:.bottom)','scrollToEnd(proxy)');
+  assert.equal(block(current,'private func scrollToBottom('),toEnd(block(baseline,'private func scrollToBottom(')));
+  assert.equal(current.match(/proxy\.scrollTo\(/g)?.length,1,'one place scrolls to the last row');
   // Compare complete ordered modifier chain, including transform/action,
   // preference restoration and both lifecycle handlers, not isolated guards.
   // Approved iMessage clips the scroll surface while Original remains
@@ -52,27 +51,34 @@ test('MessageSurface conserves every observer, state owner, callback body and sc
   // Only forward growth from a previously bottom-anchored viewport:
   // transient canonical/optimistic shrinkage must not force a second jump.
   const boundedFollow = 'metrics.height>old.height&&old.nearBottom&&scrollState.shouldFollowContent&&preservedAnchor==nil';
-  const priorFollow = 'old.height!=metrics.height&&scrollState.shouldFollowContent&&preservedAnchor==nil';
   assert.ok(observers(current).includes(boundedFollow),'follow only positive growth at the previous bottom');
   // The latest message moves with the keyboard, both ways. The anchor must stay
   // off otherwise: streamed or replaced content would move the viewport.
   const keyboardAnchor = compact(`
     .defaultScrollAnchor(isComposerFocused != isKeyboardShown && scrollState.shouldFollowContent ? .bottom : nil, for: .sizeChanges)
     .onChange(of: isComposerFocused) {
-      guard scrollState.shouldFollowContent, !(isAtEnd && scrollPosition.edge == .bottom) else { return }
-      withAnimation(.snappy) { scrollPosition.scrollTo(edge: .bottom) }
+      guard scrollState.shouldFollowContent, !fitsScreen else { return }
+      if isAtEnd { scrollPosition.scrollTo(edge: .bottom) }
+      else { withAnimation(.snappy) { scrollToEnd(proxy) } }
     }
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in isKeyboardShown = true }
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in isKeyboardShown = false }`);
   assert.ok(observers(current).includes(keyboardAnchor), 'bottom anchor only while the keyboard moves at the latest message');
-  assert.equal(observers(current)
+  // The geometry itself is measured on a real list by ios-chat-turn-position.
+  const withoutGeometry=(body:string)=>{
+    const start=body.indexOf('.onScrollGeometryChange('),end=body.indexOf('.onScrollPhaseChange',start);
+    assert.ok(start>=0&&end>start,'scroll geometry observer');
+    return body.slice(0,start)+body.slice(end);
+  };
+  assert.ok(observers(current).includes('scrollState.geometryChanged(isNearBottom:metrics.nearBottom)'));
+  assert.equal(withoutGeometry(observers(current))
     .replace(keyboardAnchor, '')
     .replace('.scrollClipDisabled(chatTheme!=.iMessage)', '.scrollClipDisabled()')
-    .replace('atEnd:geometry.bounds.maxY-geometry.contentInsets.bottom>=geometry.contentSize.height-1,', '')
-    .replace('isAtEnd=metrics.atEnd', '')
-    .replace(boundedFollow,priorFollow),withoutProxy(observers(baseline)));
+    .replace('leaveEmptySpace(proxy)', ''),withoutGeometry(observers(baseline)));
   const declarations=(s:string)=>compact(s.slice(s.indexOf('@EnvironmentObject'),s.indexOf('var body:')));
-  assert.equal(declarations(current).replace('@Environment(\\.chatTheme)privatevarchatTheme','').replace('@StateprivatevarisKeyboardShown=false','').replace('@StateprivatevarisAtEnd=false',''),
+  // Measurements the surface keeps about its own scroll view.
+  const measured=/@Stateprivatevar(?:isKeyboardShown|isAtEnd|isAtTop|fitsScreen|isLeavingEmptySpace)=(?:true|false)|@Stateprivatevar(?:contentTop|viewportHeight):Double=0/g;
+  assert.equal(declarations(current).replace('@Environment(\\.chatTheme)privatevarchatTheme','').replace(measured,''),
     declarations(baseline).replace('letonRetryMessage:(String)->Void',''),'only the retired Retry callback is gone');
   assert.match(current, /if !isAuthenticated \{\s*Self\.scrollableState \{ AppStateSurface\(title: "Sign in"\) \}/);
   // Wiring only: a second branch building the list would give it a second
@@ -82,7 +88,7 @@ test('MessageSurface conserves every observer, state owner, callback body and sc
   assert.match(current, /\.background\(chatTheme == \.iMessage \? Color\.clear : Color\(\.systemBackground\)\)/);
   assert.match(current, /\.scrollDismissesKeyboard\(\.interactively\)/);
   const actions=(s:string)=>[...s.matchAll(/Button \{([\s\S]*?)\} label:/g)].map(m=>compact(m[1]));
-  assert.deepEqual(actions(current),actions(baseline).map(edgeScroll),'return then older action bodies, guard/Task/await order');
+  assert.deepEqual(actions(current),actions(baseline).map(toEnd),'return then older action bodies, guard/Task/await order');
   const predicate=(s:string)=>compact(s.slice(s.indexOf('if snapshot?.olderCursor'),s.indexOf('Button {',s.indexOf('if snapshot?.olderCursor'))));
   assert.equal(predicate(current),predicate(baseline));
   for(const modifier of ['.disabled(','.id("native-live-load-older")']) assert.ok(current.includes(modifier));
@@ -92,8 +98,10 @@ test('MessageSurface conserves every observer, state owner, callback body and sc
   const oldList=block(baseline,'LazyVStack(');
   const newList=block(list,'LazyVStack(').replaceAll('pagination()', 'loadOlderButton(snapshot)').replaceAll('onCopyMessage($0,row.id)','copyMessage($0,messageID:row.id)').replaceAll('currentHeadMessageID','snapshot?.currentHeadMessageId');
   assert.match(list, /rowSpacing: CGFloat = ChatPresentationLayout\.turnSpacing/);
-  assert.match(current, /rowSpacing: chatTheme == \.iMessage \? ChatPresentationLayout\.iMessageTurnSpacing : ChatPresentationLayout\.turnSpacing/);
-  assert.equal(newList,oldList.replace('onRetryMessage:onRetryMessage,',''),'row identity, measurements, order, pagination slots and bottom anchor');
+  assert.match(current, /rowSpacing: rowSpacing/);
+  // The anchor holds the bottom inset; how high it is belongs to the layout.
+  const anchorHeight=(body:string)=>body.replace(/\.frame\(height:1[^)]*\)/,'.frame(height:)');
+  assert.equal(anchorHeight(newList),anchorHeight(oldList.replace('onRetryMessage:onRetryMessage,','')),'row identity, measurements, order, pagination slots and bottom anchor');
 });
 // Chrome appearance (insets, offsets, spacing, fonts) is owner-tuned; its
 // content, accessibility and transitions stay conserved.
