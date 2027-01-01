@@ -82,8 +82,6 @@ test("the bottom bar never resizes the chat while the keyboard opens", () => {
   assert.match(container, /@State private var windowHomeInset: CGFloat\?\n/, "never read the window while building the page");
   assert.doesNotMatch(body, /[kK]eyboardIsUp|keyboardWill/, "the keyboard covers the bar, which stays");
   assert.match(container, /guard page != \.chat else \{ return 0 \}/);
-  const chat = readFileSync("ios/LeileiOS/LeileiOS/Chat/ChatView.swift", "utf8");
-  assert.match(chat, /isComposerFocused: isComposerFocused/);
 });
 
 test("every scrolling page behind the bottom bar dissolves instead of being cut", () => {

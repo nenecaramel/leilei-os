@@ -319,15 +319,6 @@ ui["turn"].toggleActivity(); ui["turn"].pendingInputChanged(true)
 expect(ui["turn"].activityExpansion == .userCollapsed,"manual collapse is explicit intent")
 ui[userID].voiceTranscriptExpansion = true
 expect(ui[userID].voiceTranscriptExpansion,"stable user voice state survives backing")
-var scroll = NativeLiveConversationScrollState()
-expect(scroll.shouldFollowContent,"initial bottom follows")
-scroll.geometryChanged(isNearBottom:false)
-expect(scroll.shouldShowReturnToBottom,"geometry always updates return button")
-scroll.interactionChanged(true); scroll.geometryChanged(isNearBottom:false); scroll.interactionChanged(false)
-for _ in 0..<6 { scroll.geometryChanged(isNearBottom:false); expect(!scroll.shouldFollowContent && scroll.shouldShowReturnToBottom,"partial/tool/canonical/menu/sheet/tap cannot steal scroll") }
-scroll.returnToBottom(); expect(scroll.shouldFollowContent && !scroll.shouldShowReturnToBottom,"explicit return resumes following")
-let anchor = NativeLiveConversationScrollState.Anchor(stableID:"uB",relativeOffset:-31)
-expect(scroll.preservedAnchor(before:anchor,survivingIDs:["uA","uB","replacement"]) == anchor,"prepend/edit preserves stable row and exact offset")
 expect(NativeLiveConversationLoadPresentation.project(hasSnapshot:true,hasRows:true,ready:false,failed:true) == .content,"stale refresh failure keeps content")
 expect(NativeLiveConversationLoadPresentation.project(hasSnapshot:false,hasRows:false,ready:false,failed:false) == .quietLoading,"initial load is quiet")
 expect(NativeLiveConversationLoadPresentation.project(hasSnapshot:true,hasRows:false,ready:true,failed:false) == .empty,"confirmed ready empty only")
@@ -411,8 +402,6 @@ let slowCanonical = NativeLiveCurrentPathMessage(id:"aSlow",conversationId:conve
 var slowReload = NativeLiveConversationPresentationAssembler()
 let reloadTime = slowReload.project(snapshot:snapshot([message("uSlow","user",text:"Slow prepare"),slowCanonical]),pendingOperation:nil,runtimeSurface:nil,backgroundRuntimeSurfaces:[:],identities:.init(),now:now).last!.assistant!.timestamp
 expect(liveTime == reloadTime && liveTime == slowPrepared.startedAt,"slow preparation uses the same durable timestamp live and after reload")
-let removedAnchor = NativeLiveConversationScrollState.Anchor(stableID:"removed-downstream",relativeOffset:-31)
-expect(scroll.preservedAnchor(before:removedAnchor,survivingIDs:["uA","replacement"],replacementID:"replacement") == .init(stableID:"replacement",relativeOffset:-31),"removed downstream anchor falls back to replacement slot at same viewport offset")
 // Foreground and background overlays both contribute to the original canonical row.
 var fgOverlay = surface("pOverlay",user:"uA",text:"Final",terminal:true)
 fgOverlay.events.append(event("tool_use",["tool_use_id":.string("fg-tool"),"tool_name":.string("Read")],3))
@@ -431,9 +420,6 @@ oldRetryRuntime.operation = "retry"
 _ = rows(old,oldRetry,oldRetryRuntime)
 let oldRetryRetained = rows(old,nil,oldRetryRuntime)
 expect(oldRetryRetained.count == 2 && oldRetryRetained[1].assistant!.copyText == "Retry retained","older Retry failed refresh never reintroduces downstream old branch")
-let replacementOperationID = UUID()
-expect(scroll.beginReplacement(replacementOperationID),"replacement captures viewport once")
-for _ in 0..<5 { expect(!scroll.beginReplacement(replacementOperationID),"streaming/layout/drag callbacks never recapture replacement anchor") }
 // Late hidden/ambient task lineage may suppress previously visible execution evidence.
 for flag in ["hidden_from_transcript","ambient"] {
     assembler = .init(); identities = .init()

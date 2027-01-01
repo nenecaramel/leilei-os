@@ -5,7 +5,7 @@ import UIKit
 /// frame while a turn starts, ends, and while the keyboard leaves.
 @MainActor @Observable final class TurnInputs {
     var pending: NativeLivePendingOperation?
-    var focused = false
+    var olderCursor: String?
     var bottomInset: CGFloat = 100
 }
 
@@ -23,11 +23,10 @@ struct LaidOutHeight: ViewModifier, Animatable {
     var body: some View {
         NativeLiveMessageSurface(
             snapshot: .init(conversationId: "c", title: "Fixture", currentHeadMessageId: "m0", updatedAt: "2026-10-05T00:00:00Z",
-                syncToken: "s", truncated: false, olderCursor: nil, resetRequired: false, messages: []),
+                syncToken: "s", truncated: false, olderCursor: inputs.olderCursor, resetRequired: false, messages: []),
             historySnapshot: nil, syncState: .ready, isAuthenticated: true, hasActiveConversation: true,
             isTurnInFlight: inputs.pending != nil, pendingOperation: inputs.pending, runtimeSurface: nil,
-            onResolveRuntimeInteraction: { _, _ in }, onRefresh: {}, onLoadOlder: {}, onEditMessage: { _ in },
-            isComposerFocused: inputs.focused)
+            onResolveRuntimeInteraction: { _, _ in }, onRefresh: {}, onLoadOlder: {}, onEditMessage: { _ in })
         .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.modifier(LaidOutHeight(height: inputs.bottomInset)) }
         .environment(\.chatTheme, theme)
     }
@@ -132,7 +131,7 @@ struct LaidOutHeight: ViewModifier, Animatable {
 
         // The keyboard is up; sending drops it while the new rows arrive.
         guard ending.lists == [ObjectIdentifier(list)] else { window.isHidden = true; return }
-        inputs.focused = true; withAnimation(.snappy) { inputs.bottomInset = 390 }
+        withAnimation(.snappy) { inputs.bottomInset = 390 }
         await pause(0.4)
         NotificationCenter.default.post(name: UIResponder.keyboardDidShowNotification, object: nil)
         await pause(0.4)
@@ -144,7 +143,6 @@ struct LaidOutHeight: ViewModifier, Animatable {
         }
         inputs.pending = send()
         model.nativeLiveConversationRows += [row(32), row(33)]
-        inputs.focused = false
         await pause(0.05)
         withAnimation(.snappy) { inputs.bottomInset = 100 }
         await pause(0.8)
@@ -219,7 +217,6 @@ struct LaidOutHeight: ViewModifier, Animatable {
         }
         // The keyboard may leave before it ever was fully up.
         for (fullyUp, arrives) in [(true, 0), (true, 8), (false, 0), (true, -1), (true, 20), (false, 8), (true, 0)] {
-            inputs.focused = true
             notify(UIResponder.keyboardWillShowNotification)
             await move(to: 390)
             if fullyUp { notify(UIResponder.keyboardDidShowNotification); await pause(0.2) }
@@ -227,7 +224,7 @@ struct LaidOutHeight: ViewModifier, Animatable {
             inputs.bottomInset = 470; await pause(0.1)
             func arrive() { inputs.pending = send(); model.nativeLiveConversationRows += [row(next, lines: 3)]; next += 1 }
             if arrives < 0 { arrive(); await pause(0.1) }
-            inputs.focused = false; inputs.bottomInset = 390
+            inputs.bottomInset = 390
             if arrives == 0 { arrive() }
             notify(UIResponder.keyboardWillHideNotification)
             await pause(0.03)
@@ -240,6 +237,54 @@ struct LaidOutHeight: ViewModifier, Animatable {
             inputs.pending = nil; await pause(0.1)
         }
         expect(off.isEmpty, "\(theme): a sent message comes down with the keyboard; off: \(off)")
+        window.isHidden = true
+    }
+
+    /// Reading further up: whatever happens around the message being read, it
+    /// stays where it is on the screen. Measured on the painted row itself.
+    static func reads(_ scene: UIWindowScene, _ theme: ChatTheme) async {
+        let inputs = TurnInputs(), model = AppModel()
+        let all = (0..<60).map { row($0, lines: [1, 9, 2, 24, 3][$0 % 5]) }
+        inputs.olderCursor = "m20"
+        model.nativeLiveConversationRows = Array(all[20..<50])
+        let host = UIHostingController(rootView: TurnHost(inputs: inputs, theme: theme).environmentObject(model))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host; window.makeKeyAndVisible()
+        await pause(0.8)
+        guard let list = TurnRecorder.list(in: host.view) else { return expect(false, "\(theme): list to read in exists") }
+        /// The free area, without the scroll bar and the button to the latest
+        /// message, which rides on the keyboard.
+        func picture() -> Data? {
+            guard let window = list.window else { return nil }
+            let format = UIGraphicsImageRendererFormat(); format.scale = 1
+            let area = CGRect(x: 0, y: list.adjustedContentInset.top + 40, width: window.bounds.width - 12, height: 250)
+            return UIGraphicsImageRenderer(bounds: area, format: format).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+            }.pngData()
+        }
+        // To the top, where the button that loads older messages is.
+        list.setContentOffset(CGPoint(x: 0, y: -list.adjustedContentInset.top), animated: false)
+        await pause(0.4)
+        var before = picture()
+        var changed: [String] = []
+        func check(_ name: String) async { await pause(0.4); if picture() != before { changed.append(name) } }
+        inputs.olderCursor = nil
+        model.nativeLiveConversationRows = Array(all[0..<50]); await check("older messages arrive")
+        model.nativeLiveConversationRows.append(row(300, lines: 24)); await check("a reply arrives")
+        model.nativeLiveConversationRows[30] = row(30, lines: 40); await check("a row below grows")
+        model.nativeLiveConversationRows[5] = row(5, lines: 40); await check("a row above grows")
+        inputs.bottomInset = 390; await check("the keyboard comes up")
+        inputs.bottomInset = 100; await check("the keyboard leaves")
+        // Further up by the system: VoiceOver, a dragged scroll bar.
+        list.setContentOffset(CGPoint(x: 0, y: list.contentOffset.y - 900), animated: false)
+        await pause(0.4)
+        before = picture()
+        model.nativeLiveConversationRows.append(row(301)); await check("a place the system scrolled to")
+        expect(changed.isEmpty, "\(theme): the message being read never moves; moved when: \(changed)")
+        inputs.pending = send()
+        model.nativeLiveConversationRows.append(row(302)); await pause(0.5)
+        let gap = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height - list.contentOffset.y
+        expect(abs(gap) < 2, "\(theme): sending goes to the latest message from anywhere: \(gap)")
         window.isHidden = true
     }
 
@@ -281,6 +326,7 @@ final class TurnSceneDelegate: NSObject, UIWindowSceneDelegate {
                 await TurnChecks.short(scene, theme)
                 await TurnChecks.first(scene, theme)
                 await TurnChecks.sends(scene, theme)
+                await TurnChecks.reads(scene, theme)
                 await TurnChecks.jumps(scene, theme)
             }
             print(TurnChecks.failures.isEmpty ? "Chat turn position PASS" : "Chat turn position FAIL")

@@ -4,7 +4,6 @@ import test from "node:test";
 
 const root = "ios/LeileiOS/LeileiOS/Chat/";
 const assembler = readFileSync(root + "MessageSurface/NativeLiveConversationPresentationAssembler.swift", "utf8");
-const scroll = readFileSync(root + "NativeLiveMessageSurface.swift", "utf8");
 const swiftCases = readFileSync("tests/fixtures/native-live-turn-lifecycle.swift", "utf8");
 
 test("early canonical replies reuse the prepared operation ID instead of drawing a second provisional turn", () => {
@@ -35,9 +34,4 @@ test("actual Swift turn lifecycle fixture asserts stable row count, ID and canon
     assert.ok(swiftCases.includes(scenario), scenario);
   }
   assert.match(swiftCases, /oldRetryRuntime\.operation = "retry"/);
-});
-
-test("scroll follow observes only positive growth while the prior viewport was at its bottom", () => {
-  assert.match(scroll, /metrics\.height > old\.height && old\.nearBottom && scrollState\.shouldFollowContent && preservedAnchor == nil/);
-  assert.doesNotMatch(scroll, /old\.height != metrics\.height && scrollState\.shouldFollowContent/);
 });

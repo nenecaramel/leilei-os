@@ -40,8 +40,6 @@ test('process sections drive which rows appear between thinking, activity and bo
   assert.match(row, /else \{\s*Text\("Thinking\.\.\."\)/);
   assert.match(row, /processSections\.showsThinking && \(processSections\.showsActivity \|\| !turn\.bodyPresentation\.nodes\.isEmpty\)/);
   assert.match(row, /processSections\.showsActivity && !turn\.bodyPresentation\.nodes\.isEmpty/);
-  const list = readFileSync(root + 'NativeLiveMessageList.swift', 'utf8');
-  assert.match(list, /LazyVStack\(spacing: rowSpacing\)/);
 });
 
 test('the loading line is a passive status; only Thought process and Worked for are interactive', () => {
