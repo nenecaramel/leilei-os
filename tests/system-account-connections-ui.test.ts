@@ -48,6 +48,19 @@ function installDom() {
 const waitForPaint = () =>
   new Promise((resolve) => setTimeout(resolve, 30));
 
+// A fixed pause fails on a slow machine, so look again until the page is there.
+async function eventually(check: () => void) {
+  const deadline = Date.now() + 5_000;
+  for (;;) {
+    try {
+      return check();
+    } catch (error) {
+      if (Date.now() > deadline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+}
+
 test("Account content renders Auth0 identity and signs out through its single action", async () => {
   const env = installDom();
   const container = env.dom.window.document.getElementById("root")!;
@@ -64,7 +77,7 @@ test("Account content renders Auth0 identity and signs out through its single ac
     }),
   );
 
-  await waitForPaint();
+  await eventually(() => assert.match(container.textContent ?? "", /Sign out/));
 
   assert.match(container.textContent ?? "", /Account/);
   assert.match(container.textContent ?? "", /Lei/);
@@ -109,7 +122,7 @@ test("Connections loads the safe status contract from /system/connections", asyn
     React.createElement(SystemConnectionsPageContent, { api }),
   );
 
-  await waitForPaint();
+  await eventually(() => assert.match(container.textContent ?? "", /Online/));
 
   assert.deepEqual(paths, ["/system/connections"]);
   const text = container.textContent ?? "";
@@ -138,7 +151,7 @@ test("Connections loading shows progress only in existing status rows, without a
 
   try {
     root.render(React.createElement(SystemConnectionsPageContent, { api }));
-    await waitForPaint();
+    await eventually(() => assert.match(container.textContent ?? "", /Loading…/));
 
     assert.equal(container.querySelector(".system-state-copy"), null);
     assert.doesNotMatch(container.textContent ?? "", /Checking connections/i);
@@ -184,8 +197,8 @@ test("Connections exposes an explicit retry after API failure", async () => {
     React.createElement(SystemConnectionsPageContent, { api }),
   );
 
-  await waitForPaint();
-  assert.match(container.textContent ?? "", /Unable to read connection status/);
+  await eventually(() =>
+    assert.match(container.textContent ?? "", /Unable to read connection status/));
   assert.deepEqual(Array.from(container.querySelectorAll(".system-status-row > strong"), row => row.textContent), ["Unavailable", "Unavailable", "Unavailable"]);
 
   const retry = Array.from(
@@ -194,7 +207,7 @@ test("Connections exposes an explicit retry after API failure", async () => {
   assert.ok(retry);
 
   retry.click();
-  await waitForPaint();
+  await eventually(() => assert.match(container.textContent ?? "", /Available/));
 
   assert.equal(attempts, 2);
   assert.match(container.textContent ?? "", /Internal MCP/);
